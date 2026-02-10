@@ -1,0 +1,40 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "DynamoDBOncallScheduleTable",
+      "Effect": "Allow",
+      "Action": [
+        "dynamodb:GetItem",
+        "dynamodb:PutItem",
+        "dynamodb:DeleteItem",
+        "dynamodb:Query",
+        "dynamodb:BatchWriteItem"
+      ],
+      "Resource": [
+        "arn:aws:dynamodb:ap-northeast-2:*:table/oncall-schedule",
+        "arn:aws:dynamodb:ap-northeast-2:*:table/oncall-schedule/index/GSI1"
+      ]
+    },
+    {
+      "Sid": "DynamoDBOncallCallLogsTable",
+      "Effect": "Allow",
+      "Action": [
+        "dynamodb:GetItem",
+        "dynamodb:PutItem",
+        "dynamodb:Query"
+      ],
+      "Resource": [
+        "arn:aws:dynamodb:ap-northeast-2:*:table/oncall-call-logs",
+        "arn:aws:dynamodb:ap-northeast-2:*:table/oncall-call-logs/index/GSI1",
+        "arn:aws:dynamodb:ap-northeast-2:*:table/oncall-call-logs/index/GSI2"
+      ]
+    },
+    {
+      "Sid": "LambdaInvokeAlertCaller",
+      "Effect": "Allow",
+      "Action": "lambda:InvokeFunction",
+      "Resource": "arn:aws:lambda:ap-northeast-2:*:function:alert-caller"
+    }
+  ]
+}

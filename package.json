@@ -1,0 +1,11 @@
+{
+  "name": "aws-oncall",
+  "private": true,
+  "workspaces": [
+    "cdk",
+    "frontend"
+  ],
+  "dependencies": {
+    "@eslint/eslintrc": "^3.3.3"
+  }
+}

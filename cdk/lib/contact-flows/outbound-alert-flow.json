@@ -1,0 +1,136 @@
+{
+  "Version": "2019-10-30",
+  "StartAction": "set-voice",
+  "Actions": [
+    {
+      "Identifier": "set-voice",
+      "Type": "UpdateContactTextToSpeechVoice",
+      "Parameters": {
+        "TextToSpeechEngine": "Neural",
+        "TextToSpeechVoiceId": "Seoyeon"
+      },
+      "Transitions": {
+        "NextAction": "play-alert"
+      }
+    },
+    {
+      "Identifier": "play-alert",
+      "Type": "MessageParticipant",
+      "Parameters": {
+        "Text": "긴급 알림입니다. $.Attributes.alertTitle. 모니터: $.Attributes.monitorName. 상태: $.Attributes.alertStatus. 확인하시려면 1번, 에스컬레이션은 2번을 눌러주세요."
+      },
+      "Transitions": {
+        "NextAction": "get-input"
+      }
+    },
+    {
+      "Identifier": "get-input",
+      "Type": "GetParticipantInput",
+      "Parameters": {
+        "InputTimeLimitSeconds": "10",
+        "DTMFConfiguration": {
+          "InputTerminationSequence": "#",
+          "AllowedDigits": "12"
+        }
+      },
+      "Transitions": {
+        "NextAction": "repeat-message",
+        "Conditions": [
+          {
+            "NextAction": "ack-confirmed",
+            "Condition": {
+              "Operator": "Equals",
+              "Operands": ["1"]
+            }
+          },
+          {
+            "NextAction": "escalate-message",
+            "Condition": {
+              "Operator": "Equals",
+              "Operands": ["2"]
+            }
+          }
+        ],
+        "Errors": [
+          {
+            "NextAction": "repeat-message",
+            "ErrorType": "InputTimeLimitExceeded"
+          },
+          {
+            "NextAction": "repeat-message",
+            "ErrorType": "NoMatchingCondition"
+          }
+        ]
+      }
+    },
+    {
+      "Identifier": "ack-confirmed",
+      "Type": "MessageParticipant",
+      "Parameters": {
+        "Text": "알림이 확인되었습니다. 감사합니다."
+      },
+      "Transitions": {
+        "NextAction": "disconnect"
+      }
+    },
+    {
+      "Identifier": "escalate-message",
+      "Type": "MessageParticipant",
+      "Parameters": {
+        "Text": "에스컬레이션이 요청되었습니다."
+      },
+      "Transitions": {
+        "NextAction": "disconnect"
+      }
+    },
+    {
+      "Identifier": "repeat-message",
+      "Type": "MessageParticipant",
+      "Parameters": {
+        "Text": "응답이 없습니다. 다시 안내합니다. $.Attributes.alertTitle. 1번을 눌러 확인하세요."
+      },
+      "Transitions": {
+        "NextAction": "get-input-retry"
+      }
+    },
+    {
+      "Identifier": "get-input-retry",
+      "Type": "GetParticipantInput",
+      "Parameters": {
+        "InputTimeLimitSeconds": "10",
+        "DTMFConfiguration": {
+          "InputTerminationSequence": "#",
+          "AllowedDigits": "1"
+        }
+      },
+      "Transitions": {
+        "NextAction": "disconnect",
+        "Conditions": [
+          {
+            "NextAction": "ack-confirmed",
+            "Condition": {
+              "Operator": "Equals",
+              "Operands": ["1"]
+            }
+          }
+        ],
+        "Errors": [
+          {
+            "NextAction": "disconnect",
+            "ErrorType": "InputTimeLimitExceeded"
+          },
+          {
+            "NextAction": "disconnect",
+            "ErrorType": "NoMatchingCondition"
+          }
+        ]
+      }
+    },
+    {
+      "Identifier": "disconnect",
+      "Type": "DisconnectParticipant",
+      "Parameters": {},
+      "Transitions": {}
+    }
+  ]
+}
