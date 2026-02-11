@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { QueryCommand } from "@aws-sdk/lib-dynamodb";
-import { getDynamoDBClient, getTableName } from "@/lib/aws/dynamodb";
+import { getDynamoDBClient, getCallLogsTableName } from "@/lib/aws/dynamodb";
 import type { AlertLog, PaginatedResponse } from "@/lib/types";
 
 export async function GET(request: Request) {
@@ -17,7 +17,7 @@ export async function GET(request: Request) {
     const client = getDynamoDBClient();
     const result = await client.send(
       new QueryCommand({
-        TableName: getTableName(),
+        TableName: getCallLogsTableName(),
         IndexName: "GSI1",
         KeyConditionExpression: "GSI1PK = :pk",
         ExpressionAttributeValues: { ":pk": "ALERTS" },
@@ -33,7 +33,9 @@ export async function GET(request: Request) {
       id: item.alertId ?? item.PK,
       teamName: item.teamName ?? "",
       alertTitle: item.alertTitle ?? "",
-      monitorId: item.monitorId ?? "",
+      alertSource: item.alertSource ?? 'datadog',
+      sourceAlertId: item.sourceAlertId ?? item.monitorId ?? '',
+      monitorId: item.monitorId ?? item.sourceAlertId ?? '',
       status: item.status ?? "in-progress",
       callAttempts: item.callAttempts ?? [],
       totalAttempts: item.totalAttempts ?? 0,

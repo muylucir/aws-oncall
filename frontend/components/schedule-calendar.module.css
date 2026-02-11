@@ -1,0 +1,209 @@
+/* Schedule calendar CSS module — uses Cloudscape design tokens where available */
+
+.calendarWrapper {
+  border: 1px solid var(--color-border-divider-default, #e9ebed);
+  border-radius: 8px;
+  padding: 16px;
+  background-color: var(--color-background-container-content, #ffffff);
+}
+
+.monthNav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 16px;
+}
+
+.monthTitle {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--color-text-heading-default, #000716);
+}
+
+.calendarGrid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 1px;
+  background-color: var(--color-border-divider-default, #e9ebed);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.dayHeader {
+  padding: 8px 4px;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-text-label, #5f6b7a);
+  background-color: var(--color-background-layout-main, #f2f3f3);
+}
+
+.dayCell {
+  background-color: var(--color-background-container-content, #ffffff);
+  padding: 6px;
+  min-height: 92px;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.dayCell:hover {
+  background-color: var(--color-background-dropdown-item-hover, #f4f4f4);
+}
+
+.emptyCell {
+  background-color: var(--color-background-container-content, #ffffff);
+  padding: 6px;
+  min-height: 92px;
+}
+
+.dayNumber {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-text-body-default, #000716);
+  line-height: 1;
+}
+
+.entriesContainer {
+  margin-top: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.entryBadge {
+  font-size: 10px;
+  line-height: 1.4;
+  padding: 2px 4px;
+  border-radius: 3px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.skipMarker {
+  font-weight: 700;
+}
+
+.entryName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ─── Team color classes ──────────────────────────────────────────────── */
+
+.teamPlatform {
+  background-color: #d1e3ff;
+  color: #0a2463;
+}
+
+.teamPayment {
+  background-color: #d1f5d3;
+  color: #0a5c2f;
+}
+
+.teamSecurity {
+  background-color: #e8d5f5;
+  color: #4a1a6b;
+}
+
+.teamOverride {
+  background-color: #ffe4c4;
+  color: #7c3e00;
+}
+
+.teamDefault {
+  background-color: #e9ebed;
+  color: #414d5c;
+}
+
+/* ─── Legend ───────────────────────────────────────────────────────────── */
+
+.legend {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-top: 12px;
+  font-size: 12px;
+  color: var(--color-text-label, #5f6b7a);
+  flex-wrap: wrap;
+}
+
+.legendItem {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.legendSwatch {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+}
+
+.legendSwatchPlatform {
+  background-color: #d1e3ff;
+}
+
+.legendSwatchPayment {
+  background-color: #d1f5d3;
+}
+
+.legendSwatchSecurity {
+  background-color: #e8d5f5;
+}
+
+.legendSwatchOverride {
+  background-color: #ffe4c4;
+}
+
+/* ─── Loading / empty state ───────────────────────────────────────────── */
+
+.loadingText {
+  text-align: center;
+  padding: 32px 0;
+  color: var(--color-text-label, #5f6b7a);
+  font-size: 14px;
+}
+
+/* ─── Rotation config card ────────────────────────────────────────────── */
+
+.rotationItem {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--color-border-divider-default, #e9ebed);
+  border-radius: 6px;
+  padding: 6px 12px;
+  font-size: 14px;
+  background-color: var(--color-background-container-content, #ffffff);
+}
+
+.rotationIndex {
+  color: var(--color-text-label, #5f6b7a);
+  width: 20px;
+  text-align: center;
+  flex-shrink: 0;
+}
+
+.rotationName {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ─── Override table team badge ────────────────────────────────────────── */
+
+.teamBadge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 600;
+}

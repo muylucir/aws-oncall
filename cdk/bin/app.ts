@@ -14,9 +14,11 @@ const connectStack = new ConnectStack(app, 'OncallConnectStack', { env });
 
 new AlertingStack(app, 'OncallAlertingStack', {
   env,
-  connectInstanceId: connectStack.instanceId,
-  contactFlowArn: connectStack.contactFlowArn,
-  sourcePhoneNumber: connectStack.phoneNumber,
-  datadogPartnerEventBusName: app.node.tryGetContext('datadogEventBusName')
-    ?? 'aws.partner/datadog.com/Datadog-default',
+  connectInstanceId: app.node.tryGetContext('connectInstanceId'),
+  contactFlowId: app.node.tryGetContext('contactFlowId'),
+  sourcePhoneNumber: app.node.tryGetContext('sourcePhoneNumber'),
+  datadogPartnerEventBusName: app.node.tryGetContext('datadogEventBusName'),
+  enableCloudWatchSource: app.node.tryGetContext('enableCloudWatch') === 'true',
+  enableWebhookIngestion: app.node.tryGetContext('enableWebhook') === 'true',
+  webhookSecret: app.node.tryGetContext('webhookSecret'),
 });

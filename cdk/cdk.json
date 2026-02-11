@@ -96,6 +96,9 @@
     "@aws-cdk/s3-notifications:addS3TrustKeyPolicyForSnsSubscriptions": true,
     "@aws-cdk/aws-ec2:requirePrivateSubnetsForEgressOnlyInternetGateway": true,
     "@aws-cdk/aws-s3:publicAccessBlockedByDefault": true,
-    "@aws-cdk/aws-lambda:useCdkManagedLogGroup": true
+    "@aws-cdk/aws-lambda:useCdkManagedLogGroup": true,
+    "connectInstanceId": "e52433c1-901e-45bd-ba28-50f096a28c2c",
+    "contactFlowId": "73bc834b-cfb3-4bee-99f5-1cf9e3e1f992",
+    "sourcePhoneNumber": "+16468254931"
   }
 }

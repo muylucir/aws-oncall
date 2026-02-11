@@ -29,7 +29,9 @@ export interface AlertLog {
   id: string;
   teamName: string;
   alertTitle: string;
-  monitorId: string;
+  alertSource?: string;
+  sourceAlertId?: string;
+  monitorId?: string;
   status: 'in-progress' | 'acknowledged' | 'escalated' | 'unresolved' | 'failed';
   callAttempts: CallAttempt[];
   totalAttempts: number;

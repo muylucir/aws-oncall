@@ -1,58 +1,54 @@
 "use client";
 
 import { useState, useCallback } from "react";
-import {
-  useReactTable,
-  getCoreRowModel,
-  flexRender,
-  type ColumnDef,
-} from "@tanstack/react-table";
 import { format } from "date-fns";
 import { ko } from "date-fns/locale";
 
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { Input } from "@/components/ui/input";
-import { Switch } from "@/components/ui/switch";
-import { Label } from "@/components/ui/label";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import Table from "@cloudscape-design/components/table";
+import Header from "@cloudscape-design/components/header";
+import Button from "@cloudscape-design/components/button";
+import Select, { type SelectProps } from "@cloudscape-design/components/select";
+import DatePicker from "@cloudscape-design/components/date-picker";
+import Toggle from "@cloudscape-design/components/toggle";
+import SpaceBetween from "@cloudscape-design/components/space-between";
+import Box from "@cloudscape-design/components/box";
+import StatusIndicator from "@cloudscape-design/components/status-indicator";
+import Badge from "@cloudscape-design/components/badge";
+import FormField from "@cloudscape-design/components/form-field";
+
 import { useCallLogs } from "@/hooks/use-call-logs";
 import { useTeams } from "@/hooks/use-teams";
 import { CallLogDetailDialog } from "@/components/call-logs/call-log-detail-dialog";
 import type { AlertLog } from "@/lib/types";
 
-function statusBadge(status: AlertLog["status"]) {
+/** Convert "YYYY-MM-DD" (data model) to "YYYY/MM/DD" (Cloudscape DatePicker) */
+function toCloudscapeDate(isoDate: string): string {
+  return isoDate.replace(/-/g, "/");
+}
+
+/** Convert "YYYY/MM/DD" (Cloudscape DatePicker) to "YYYY-MM-DD" (data model) */
+function fromCloudscapeDate(csDate: string): string {
+  return csDate.replace(/\//g, "-");
+}
+
+function statusIndicator(status: AlertLog["status"]) {
   switch (status) {
     case "acknowledged":
-      return <Badge className="bg-green-100 text-green-800 hover:bg-green-100">확인됨</Badge>;
+      return <StatusIndicator type="success">확인됨</StatusIndicator>;
     case "in-progress":
-      return <Badge className="bg-blue-100 text-blue-800 hover:bg-blue-100">진행중</Badge>;
+      return <StatusIndicator type="in-progress">진행중</StatusIndicator>;
     case "escalated":
-      return <Badge className="bg-yellow-100 text-yellow-800 hover:bg-yellow-100">에스컬레이션</Badge>;
+      return <StatusIndicator type="warning">에스컬레이션</StatusIndicator>;
     case "unresolved":
-      return <Badge variant="destructive">미해결</Badge>;
+      return <StatusIndicator type="error">미해결</StatusIndicator>;
     case "failed":
-      return <Badge variant="destructive">실패</Badge>;
+      return <StatusIndicator type="error">실패</StatusIndicator>;
     default:
-      return <Badge variant="secondary">{status}</Badge>;
+      return <StatusIndicator type="info">{status}</StatusIndicator>;
   }
 }
 
-const ALL_VALUE = "__all__";
+const ALL_OPTION: SelectProps.Option = { value: "", label: "전체" };
 
 export default function CallLogsPage() {
   const { teams } = useTeams();
@@ -62,7 +58,7 @@ export default function CallLogsPage() {
   const [endDate, setEndDate] = useState<string>("");
   const [includeTest, setIncludeTest] = useState(false);
   const [cursor, setCursor] = useState<string | undefined>(undefined);
-  const [selectedLog, setSelectedLog] = useState<AlertLog | null>(null);
+  const [selectedItems, setSelectedItems] = useState<AlertLog[]>([]);
 
   const { logs, nextCursor, isLoading } = useCallLogs({
     teamName: teamFilter || undefined,
@@ -77,193 +73,173 @@ export default function CallLogsPage() {
     if (nextCursor) setCursor(nextCursor);
   }, [nextCursor]);
 
-  const columns: ColumnDef<AlertLog>[] = [
-    {
-      accessorKey: "createdAt",
-      header: "시간",
-      cell: ({ row }) => (
-        <span className="whitespace-nowrap text-sm text-muted-foreground">
-          {format(new Date(row.original.createdAt), "MM/dd HH:mm", {
-            locale: ko,
-          })}
-        </span>
-      ),
-    },
-    {
-      accessorKey: "alertTitle",
-      header: "알람 제목",
-      cell: ({ row }) => (
-        <span className="font-medium max-w-[250px] truncate block">
-          {row.original.alertTitle}
-        </span>
-      ),
-    },
-    { accessorKey: "teamName", header: "팀" },
-    {
-      accessorKey: "status",
-      header: "상태",
-      cell: ({ row }) => statusBadge(row.original.status),
-    },
-    {
-      accessorKey: "totalAttempts",
-      header: "시도",
-      cell: ({ row }) => (
-        <span>
-          {row.original.totalAttempts}/{row.original.maxRetries}
-        </span>
-      ),
-    },
-    {
-      accessorKey: "isTest",
-      header: "테스트",
-      cell: ({ row }) =>
-        row.original.isTest ? (
-          <Badge variant="outline" className="text-xs">
-            테스트
-          </Badge>
-        ) : null,
-    },
+  const selectedLog = selectedItems.length > 0 ? selectedItems[0] : null;
+
+  const teamOptions: SelectProps.Option[] = [
+    ALL_OPTION,
+    ...teams.map((t) => ({ value: t.name, label: t.name })),
   ];
 
-  const table = useReactTable({
-    data: logs,
-    columns,
-    getCoreRowModel: getCoreRowModel(),
-  });
+  const statusOptions: SelectProps.Option[] = [
+    ALL_OPTION,
+    { value: "acknowledged", label: "확인됨" },
+    { value: "in-progress", label: "진행중" },
+    { value: "escalated", label: "에스컬레이션" },
+    { value: "unresolved", label: "미해결" },
+    { value: "failed", label: "실패" },
+  ];
 
   return (
-    <div className="space-y-4">
-      <h2 className="text-xl font-semibold">콜 로그</h2>
+    <SpaceBetween size="l">
+      <Header>콜 로그</Header>
 
       {/* Filters */}
-      <div className="flex flex-wrap gap-3 items-end">
-        <div className="space-y-1">
-          <Label className="text-xs">팀</Label>
+      <SpaceBetween direction="horizontal" size="m">
+        <FormField label="팀">
           <Select
-            value={teamFilter || ALL_VALUE}
-            onValueChange={(v) => { setTeamFilter(v === ALL_VALUE ? "" : v); setCursor(undefined); }}
-          >
-            <SelectTrigger className="w-[140px]">
-              <SelectValue placeholder="전체" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={ALL_VALUE}>전체</SelectItem>
-              {teams.map((t) => (
-                <SelectItem key={t.id} value={t.name}>
-                  {t.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-        <div className="space-y-1">
-          <Label className="text-xs">상태</Label>
+            selectedOption={
+              teamOptions.find((o) => o.value === teamFilter) ?? ALL_OPTION
+            }
+            onChange={({ detail }) => {
+              setTeamFilter(detail.selectedOption.value ?? "");
+              setCursor(undefined);
+            }}
+            options={teamOptions}
+          />
+        </FormField>
+        <FormField label="상태">
           <Select
-            value={statusFilter || ALL_VALUE}
-            onValueChange={(v) => { setStatusFilter(v === ALL_VALUE ? "" : v); setCursor(undefined); }}
-          >
-            <SelectTrigger className="w-[140px]">
-              <SelectValue placeholder="전체" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={ALL_VALUE}>전체</SelectItem>
-              <SelectItem value="acknowledged">확인됨</SelectItem>
-              <SelectItem value="in-progress">진행중</SelectItem>
-              <SelectItem value="escalated">에스컬레이션</SelectItem>
-              <SelectItem value="unresolved">미해결</SelectItem>
-              <SelectItem value="failed">실패</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-        <div className="space-y-1">
-          <Label className="text-xs">시작일</Label>
-          <Input
-            type="date"
-            className="w-[150px]"
-            value={startDate}
-            onChange={(e) => { setStartDate(e.target.value); setCursor(undefined); }}
+            selectedOption={
+              statusOptions.find((o) => o.value === statusFilter) ?? ALL_OPTION
+            }
+            onChange={({ detail }) => {
+              setStatusFilter(detail.selectedOption.value ?? "");
+              setCursor(undefined);
+            }}
+            options={statusOptions}
           />
-        </div>
-        <div className="space-y-1">
-          <Label className="text-xs">종료일</Label>
-          <Input
-            type="date"
-            className="w-[150px]"
-            value={endDate}
-            onChange={(e) => { setEndDate(e.target.value); setCursor(undefined); }}
+        </FormField>
+        <FormField label="시작일">
+          <DatePicker
+            value={startDate ? toCloudscapeDate(startDate) : ""}
+            onChange={({ detail }) => {
+              setStartDate(detail.value ? fromCloudscapeDate(detail.value) : "");
+              setCursor(undefined);
+            }}
+            placeholder="YYYY/MM/DD"
           />
-        </div>
-        <div className="flex items-center gap-2 pb-0.5">
-          <Switch
+        </FormField>
+        <FormField label="종료일">
+          <DatePicker
+            value={endDate ? toCloudscapeDate(endDate) : ""}
+            onChange={({ detail }) => {
+              setEndDate(detail.value ? fromCloudscapeDate(detail.value) : "");
+              setCursor(undefined);
+            }}
+            placeholder="YYYY/MM/DD"
+          />
+        </FormField>
+        <FormField label="&nbsp;">
+          <Toggle
             checked={includeTest}
-            onCheckedChange={(v) => { setIncludeTest(v); setCursor(undefined); }}
-          />
-          <Label className="text-xs">테스트 포함</Label>
-        </div>
-      </div>
+            onChange={({ detail }) => {
+              setIncludeTest(detail.checked);
+              setCursor(undefined);
+            }}
+          >
+            테스트 포함
+          </Toggle>
+        </FormField>
+      </SpaceBetween>
 
-      {isLoading ? (
-        <p className="text-center py-8 text-muted-foreground">로딩 중...</p>
-      ) : logs.length === 0 ? (
-        <p className="text-center py-8 text-muted-foreground">
-          조건에 맞는 로그가 없습니다
-        </p>
-      ) : (
-        <>
-          <div className="rounded-md border">
-            <Table>
-              <TableHeader>
-                {table.getHeaderGroups().map((hg) => (
-                  <TableRow key={hg.id}>
-                    {hg.headers.map((header) => (
-                      <TableHead key={header.id}>
-                        {header.isPlaceholder
-                          ? null
-                          : flexRender(
-                              header.column.columnDef.header,
-                              header.getContext()
-                            )}
-                      </TableHead>
-                    ))}
-                  </TableRow>
-                ))}
-              </TableHeader>
-              <TableBody>
-                {table.getRowModel().rows.map((row) => (
-                  <TableRow
-                    key={row.id}
-                    className="cursor-pointer"
-                    onClick={() => setSelectedLog(row.original)}
-                  >
-                    {row.getVisibleCells().map((cell) => (
-                      <TableCell key={cell.id}>
-                        {flexRender(
-                          cell.column.columnDef.cell,
-                          cell.getContext()
-                        )}
-                      </TableCell>
-                    ))}
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
+      <Table
+        selectionType="single"
+        selectedItems={selectedItems}
+        onSelectionChange={({ detail }) =>
+          setSelectedItems(detail.selectedItems)
+        }
+        columnDefinitions={[
+          {
+            id: "createdAt",
+            header: "시간",
+            cell: (item: AlertLog) =>
+              format(new Date(item.createdAt), "MM/dd HH:mm", { locale: ko }),
+            sortingField: "createdAt",
+          },
+          {
+            id: "alertTitle",
+            header: "알람 제목",
+            cell: (item: AlertLog) => (
+              <Box fontWeight="bold">
+                <span
+                  style={{
+                    maxWidth: 250,
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    whiteSpace: "nowrap",
+                    display: "inline-block",
+                  }}
+                >
+                  {item.alertTitle}
+                </span>
+              </Box>
+            ),
+          },
+          {
+            id: "alertSource",
+            header: "알림 소스",
+            cell: (item: AlertLog) => (
+              <Badge color="blue">{item.alertSource ?? 'datadog'}</Badge>
+            ),
+          },
+          {
+            id: "teamName",
+            header: "팀",
+            cell: (item: AlertLog) => item.teamName,
+          },
+          {
+            id: "status",
+            header: "상태",
+            cell: (item: AlertLog) => statusIndicator(item.status),
+          },
+          {
+            id: "totalAttempts",
+            header: "시도",
+            cell: (item: AlertLog) =>
+              `${item.totalAttempts}/${item.maxRetries}`,
+          },
+          {
+            id: "isTest",
+            header: "테스트",
+            cell: (item: AlertLog) =>
+              item.isTest ? <Badge color="grey">테스트</Badge> : null,
+          },
+        ]}
+        items={logs}
+        loading={isLoading}
+        loadingText="로딩 중..."
+        empty={
+          <Box textAlign="center" color="inherit" padding="l">
+            <b>조건에 맞는 로그가 없습니다</b>
+          </Box>
+        }
+      />
 
-          {nextCursor && (
-            <div className="text-center">
-              <Button variant="outline" onClick={handleLoadMore}>
-                더 보기
-              </Button>
-            </div>
-          )}
-        </>
+      {nextCursor && (
+        <Box textAlign="center">
+          <Button variant="normal" onClick={handleLoadMore}>
+            더 보기
+          </Button>
+        </Box>
       )}
 
       <CallLogDetailDialog
         log={selectedLog}
         open={!!selectedLog}
-        onOpenChange={(open) => !open && setSelectedLog(null)}
+        onOpenChange={(open) => {
+          if (!open) setSelectedItems([]);
+        }}
       />
-    </div>
+    </SpaceBetween>
   );
 }

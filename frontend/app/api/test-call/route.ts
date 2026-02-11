@@ -5,7 +5,7 @@ import { getLambdaClient, getAlertFunctionName } from "@/lib/aws/lambda";
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-    const { teamName, mockPayload } = body;
+    const { teamName, alertSource, mockPayload } = body;
 
     let payload: Record<string, unknown>;
     try {
@@ -25,6 +25,7 @@ export async function POST(request: Request) {
           Payload: Buffer.from(
             JSON.stringify({
               teamName,
+              alertSource: alertSource ?? 'datadog',
               isTest: true,
               alertPayload: payload,
             })

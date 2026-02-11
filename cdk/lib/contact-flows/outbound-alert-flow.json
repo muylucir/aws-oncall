@@ -10,7 +10,13 @@
         "TextToSpeechVoiceId": "Seoyeon"
       },
       "Transitions": {
-        "NextAction": "play-alert"
+        "NextAction": "play-alert",
+        "Errors": [
+          {
+            "NextAction": "disconnect",
+            "ErrorType": "NoMatchingError"
+          }
+        ]
       }
     },
     {
@@ -20,7 +26,13 @@
         "Text": "긴급 알림입니다. $.Attributes.alertTitle. 모니터: $.Attributes.monitorName. 상태: $.Attributes.alertStatus. 확인하시려면 1번, 에스컬레이션은 2번을 눌러주세요."
       },
       "Transitions": {
-        "NextAction": "get-input"
+        "NextAction": "get-input",
+        "Errors": [
+          {
+            "NextAction": "disconnect",
+            "ErrorType": "NoMatchingError"
+          }
+        ]
       }
     },
     {
@@ -70,7 +82,13 @@
         "Text": "알림이 확인되었습니다. 감사합니다."
       },
       "Transitions": {
-        "NextAction": "disconnect"
+        "NextAction": "disconnect",
+        "Errors": [
+          {
+            "NextAction": "disconnect",
+            "ErrorType": "NoMatchingError"
+          }
+        ]
       }
     },
     {
@@ -80,7 +98,13 @@
         "Text": "에스컬레이션이 요청되었습니다."
       },
       "Transitions": {
-        "NextAction": "disconnect"
+        "NextAction": "disconnect",
+        "Errors": [
+          {
+            "NextAction": "disconnect",
+            "ErrorType": "NoMatchingError"
+          }
+        ]
       }
     },
     {
@@ -90,7 +114,13 @@
         "Text": "응답이 없습니다. 다시 안내합니다. $.Attributes.alertTitle. 1번을 눌러 확인하세요."
       },
       "Transitions": {
-        "NextAction": "get-input-retry"
+        "NextAction": "get-input-retry",
+        "Errors": [
+          {
+            "NextAction": "disconnect",
+            "ErrorType": "NoMatchingError"
+          }
+        ]
       }
     },
     {

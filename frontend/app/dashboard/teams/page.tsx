@@ -1,84 +1,48 @@
 "use client";
 
 import { useState } from "react";
-import {
-  useReactTable,
-  getCoreRowModel,
-  flexRender,
-  type ColumnDef,
-} from "@tanstack/react-table";
-import { MoreHorizontal, Plus, Pencil, Trash2 } from "lucide-react";
-import { useForm } from "react-hook-form";
+import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { toast } from "sonner";
 
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogFooter,
-} from "@/components/ui/dialog";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import {
-  Form,
-  FormControl,
-  FormField,
-  FormItem,
-  FormLabel,
-  FormMessage,
-} from "@/components/ui/form";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
+import Table from "@cloudscape-design/components/table";
+import Header from "@cloudscape-design/components/header";
+import Button from "@cloudscape-design/components/button";
+import SpaceBetween from "@cloudscape-design/components/space-between";
+import ButtonDropdown from "@cloudscape-design/components/button-dropdown";
+import Modal from "@cloudscape-design/components/modal";
+import FormField from "@cloudscape-design/components/form-field";
+import Input from "@cloudscape-design/components/input";
+import Textarea from "@cloudscape-design/components/textarea";
+import Box from "@cloudscape-design/components/box";
+import Badge from "@cloudscape-design/components/badge";
+
+import { useFlash } from "@/components/cloudscape/flash-context";
+import { ConfirmModal } from "@/components/cloudscape/confirm-modal";
 import { useTeams } from "@/hooks/use-teams";
 import { teamSchema, type TeamFormValues } from "@/lib/validators";
 import type { Team } from "@/lib/types";
 
 export default function TeamsPage() {
   const { teams, isLoading, createTeam, updateTeam, deleteTeam } = useTeams();
+  const flash = useFlash();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingTeam, setEditingTeam] = useState<Team | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Team | null>(null);
 
-  const form = useForm<TeamFormValues>({
+  const { control, handleSubmit, reset } = useForm<TeamFormValues>({
     resolver: zodResolver(teamSchema),
     defaultValues: { name: "", description: "" },
   });
 
   const openCreate = () => {
     setEditingTeam(null);
-    form.reset({ name: "", description: "" });
+    reset({ name: "", description: "" });
     setDialogOpen(true);
   };
 
   const openEdit = (team: Team) => {
     setEditingTeam(team);
-    form.reset({ name: team.name, description: team.description });
+    reset({ name: team.name, description: team.description });
     setDialogOpen(true);
   };
 
@@ -86,14 +50,14 @@ export default function TeamsPage() {
     try {
       if (editingTeam) {
         await updateTeam(editingTeam.id, values);
-        toast.success("팀이 수정되었습니다");
+        flash.success("팀이 수정되었습니다");
       } else {
         await createTeam(values);
-        toast.success("팀이 생성되었습니다");
+        flash.success("팀이 생성되었습니다");
       }
       setDialogOpen(false);
     } catch {
-      toast.error("작업에 실패했습니다");
+      flash.error("작업에 실패했습니다");
     }
   };
 
@@ -101,203 +65,152 @@ export default function TeamsPage() {
     if (!deleteTarget) return;
     try {
       await deleteTeam(deleteTarget.id);
-      toast.success("팀이 삭제되었습니다");
+      flash.success("팀이 삭제되었습니다");
     } catch {
-      toast.error("삭제에 실패했습니다");
+      flash.error("삭제에 실패했습니다");
     }
     setDeleteTarget(null);
   };
 
-  const columns: ColumnDef<Team>[] = [
-    { accessorKey: "name", header: "팀 이름" },
-    { accessorKey: "description", header: "설명" },
-    {
-      accessorKey: "memberCount",
-      header: "멤버",
-      cell: ({ row }) => {
-        const members = row.original.members ?? [];
-        if (members.length === 0) {
-          return <span className="text-muted-foreground">0명</span>;
-        }
-        return (
-          <div className="flex flex-wrap gap-1 items-center">
-            {members.slice(0, 3).map((m) => (
-              <Badge key={m.engineerId} variant="outline">
-                {m.engineerName}
-              </Badge>
-            ))}
-            {members.length > 3 && (
-              <Badge variant="secondary">+{members.length - 3}</Badge>
-            )}
-          </div>
-        );
-      },
-    },
-    {
-      accessorKey: "currentOncall",
-      header: "현재 온콜",
-      cell: ({ row }) => row.original.currentOncall ?? "-",
-    },
-    {
-      id: "actions",
-      header: "액션",
-      cell: ({ row }) => (
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon">
-              <MoreHorizontal className="h-4 w-4" />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuItem onClick={() => openEdit(row.original)}>
-              <Pencil className="mr-2 h-4 w-4" />
-              편집
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              variant="destructive"
-              onClick={() => setDeleteTarget(row.original)}
-            >
-              <Trash2 className="mr-2 h-4 w-4" />
-              삭제
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      ),
-    },
-  ];
-
-  const table = useReactTable({
-    data: teams,
-    columns,
-    getCoreRowModel: getCoreRowModel(),
-  });
-
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h2 className="text-xl font-semibold">팀 목록</h2>
-        <Button onClick={openCreate}>
-          <Plus className="mr-2 h-4 w-4" />
-          팀 추가
-        </Button>
-      </div>
-
-      {isLoading ? (
-        <p className="text-center py-8 text-muted-foreground">로딩 중...</p>
-      ) : teams.length === 0 ? (
-        <p className="text-center py-8 text-muted-foreground">
-          등록된 팀이 없습니다
-        </p>
-      ) : (
-        <div className="rounded-md border">
-          <Table>
-            <TableHeader>
-              {table.getHeaderGroups().map((hg) => (
-                <TableRow key={hg.id}>
-                  {hg.headers.map((header) => (
-                    <TableHead key={header.id}>
-                      {header.isPlaceholder
-                        ? null
-                        : flexRender(
-                            header.column.columnDef.header,
-                            header.getContext()
-                          )}
-                    </TableHead>
+    <SpaceBetween size="l">
+      <Table
+        header={
+          <Header
+            actions={
+              <Button variant="primary" onClick={openCreate}>
+                팀 추가
+              </Button>
+            }
+          >
+            팀 목록
+          </Header>
+        }
+        items={teams}
+        loading={isLoading}
+        loadingText="로딩 중..."
+        empty={
+          <Box textAlign="center" padding="l">
+            등록된 팀이 없습니다
+          </Box>
+        }
+        columnDefinitions={[
+          {
+            id: "name",
+            header: "팀 이름",
+            cell: (item) => item.name,
+          },
+          {
+            id: "description",
+            header: "설명",
+            cell: (item) => item.description,
+          },
+          {
+            id: "members",
+            header: "멤버",
+            cell: (item) => {
+              const members = item.members ?? [];
+              if (members.length === 0) {
+                return <span style={{ color: "#687078" }}>0명</span>;
+              }
+              return (
+                <SpaceBetween direction="horizontal" size="xxs">
+                  {members.slice(0, 3).map((m) => (
+                    <Badge key={m.engineerId}>{m.engineerName}</Badge>
                   ))}
-                </TableRow>
-              ))}
-            </TableHeader>
-            <TableBody>
-              {table.getRowModel().rows.map((row) => (
-                <TableRow key={row.id}>
-                  {row.getVisibleCells().map((cell) => (
-                    <TableCell key={cell.id}>
-                      {flexRender(
-                        cell.column.columnDef.cell,
-                        cell.getContext()
-                      )}
-                    </TableCell>
-                  ))}
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </div>
-      )}
-
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>
-              {editingTeam ? "팀 수정" : "팀 추가"}
-            </DialogTitle>
-          </DialogHeader>
-          <Form {...form}>
-            <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
-              <FormField
-                control={form.control}
-                name="name"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>팀 이름</FormLabel>
-                    <FormControl>
-                      <Input placeholder="예: platform" {...field} />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
+                  {members.length > 3 && (
+                    <Badge color="blue">+{members.length - 3}</Badge>
+                  )}
+                </SpaceBetween>
+              );
+            },
+          },
+          {
+            id: "currentOncall",
+            header: "현재 온콜",
+            cell: (item) => item.currentOncall ?? "-",
+          },
+          {
+            id: "actions",
+            header: "액션",
+            cell: (item) => (
+              <ButtonDropdown
+                variant="inline-icon"
+                items={[
+                  { id: "edit", text: "편집" },
+                  { id: "delete", text: "삭제" },
+                ]}
+                onItemClick={({ detail }) => {
+                  if (detail.id === "edit") {
+                    openEdit(item);
+                  } else if (detail.id === "delete") {
+                    setDeleteTarget(item);
+                  }
+                }}
               />
-              <FormField
-                control={form.control}
-                name="description"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>설명</FormLabel>
-                    <FormControl>
-                      <Textarea
-                        placeholder="팀에 대한 설명을 입력하세요"
-                        {...field}
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <DialogFooter>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setDialogOpen(false)}
-                >
-                  취소
-                </Button>
-                <Button type="submit">
-                  {editingTeam ? "수정" : "추가"}
-                </Button>
-              </DialogFooter>
-            </form>
-          </Form>
-        </DialogContent>
-      </Dialog>
+            ),
+          },
+        ]}
+      />
 
-      <AlertDialog
-        open={!!deleteTarget}
-        onOpenChange={(open) => !open && setDeleteTarget(null)}
+      <Modal
+        visible={dialogOpen}
+        onDismiss={() => setDialogOpen(false)}
+        header={editingTeam ? "팀 수정" : "팀 추가"}
+        footer={
+          <Box float="right">
+            <SpaceBetween direction="horizontal" size="xs">
+              <Button variant="link" onClick={() => setDialogOpen(false)}>
+                취소
+              </Button>
+              <Button variant="primary" onClick={() => handleSubmit(onSubmit)()}>
+                {editingTeam ? "수정" : "추가"}
+              </Button>
+            </SpaceBetween>
+          </Box>
+        }
       >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>팀 삭제 확인</AlertDialogTitle>
-            <AlertDialogDescription>
-              &quot;{deleteTarget?.name}&quot; 팀을 삭제하시겠습니까? 이 작업은
-              되돌릴 수 없습니다.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>취소</AlertDialogCancel>
-            <AlertDialogAction onClick={handleDelete}>삭제</AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-    </div>
+        <form onSubmit={handleSubmit(onSubmit)}>
+          <SpaceBetween size="m">
+            <Controller
+              control={control}
+              name="name"
+              render={({ field, fieldState }) => (
+                <FormField label="팀 이름" errorText={fieldState.error?.message}>
+                  <Input
+                    value={field.value}
+                    onChange={({ detail }) => field.onChange(detail.value)}
+                    placeholder="예: platform"
+                  />
+                </FormField>
+              )}
+            />
+            <Controller
+              control={control}
+              name="description"
+              render={({ field, fieldState }) => (
+                <FormField label="설명" errorText={fieldState.error?.message}>
+                  <Textarea
+                    value={field.value}
+                    onChange={({ detail }) => field.onChange(detail.value)}
+                    placeholder="팀에 대한 설명을 입력하세요"
+                  />
+                </FormField>
+              )}
+            />
+          </SpaceBetween>
+        </form>
+      </Modal>
+
+      <ConfirmModal
+        visible={!!deleteTarget}
+        title="팀 삭제 확인"
+        description={`"${deleteTarget?.name}" 팀을 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.`}
+        confirmLabel="삭제"
+        cancelLabel="취소"
+        onConfirm={handleDelete}
+        onDismiss={() => setDeleteTarget(null)}
+      />
+    </SpaceBetween>
   );
 }

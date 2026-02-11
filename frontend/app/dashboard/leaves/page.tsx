@@ -1,85 +1,77 @@
 "use client";
 
-import { useState } from "react";
-import { Plus, Trash2 } from "lucide-react";
-import { useForm } from "react-hook-form";
+import { useState, useEffect } from "react";
+import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { toast } from "sonner";
 
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogFooter,
-} from "@/components/ui/dialog";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from "@/components/ui/alert-dialog";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import {
-  Form,
-  FormControl,
-  FormField,
-  FormItem,
-  FormLabel,
-  FormMessage,
-} from "@/components/ui/form";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { Textarea } from "@/components/ui/textarea";
-import { Input } from "@/components/ui/input";
+import Table from "@cloudscape-design/components/table";
+import Header from "@cloudscape-design/components/header";
+import Button from "@cloudscape-design/components/button";
+import Modal from "@cloudscape-design/components/modal";
+import FormField from "@cloudscape-design/components/form-field";
+import SpaceBetween from "@cloudscape-design/components/space-between";
+import Box from "@cloudscape-design/components/box";
+import Select, { type SelectProps } from "@cloudscape-design/components/select";
+import DatePicker from "@cloudscape-design/components/date-picker";
+import Textarea from "@cloudscape-design/components/textarea";
+import StatusIndicator from "@cloudscape-design/components/status-indicator";
+import Form from "@cloudscape-design/components/form";
+
+import { ConfirmModal } from "@/components/cloudscape/confirm-modal";
+import { useFlash } from "@/components/cloudscape/flash-context";
 import { useLeaves } from "@/hooks/use-leaves";
 import { useEngineers } from "@/hooks/use-engineers";
 import { leaveSchema, type LeaveFormValues } from "@/lib/validators";
 import type { Leave } from "@/lib/types";
 
-function getStatusBadge(startDate: string, endDate: string) {
-  const today = new Date().toISOString().split("T")[0];
+/** Convert "YYYY-MM-DD" (data model) to "YYYY/MM/DD" (Cloudscape DatePicker) */
+function toCloudscapeDate(isoDate: string): string {
+  return isoDate.replace(/-/g, "/");
+}
+
+/** Convert "YYYY/MM/DD" (Cloudscape DatePicker) to "YYYY-MM-DD" (data model) */
+function fromCloudscapeDate(csDate: string): string {
+  return csDate.replace(/\//g, "-");
+}
+
+function getStatusIndicator(startDate: string, endDate: string, today: string) {
+  if (!today) return null;
   if (startDate > today) {
-    return <Badge className="bg-blue-100 text-blue-800 hover:bg-blue-100">예정</Badge>;
+    return <StatusIndicator type="info">예정</StatusIndicator>;
   }
   if (endDate >= today) {
-    return <Badge className="bg-yellow-100 text-yellow-800 hover:bg-yellow-100">진행중</Badge>;
+    return <StatusIndicator type="in-progress">진행중</StatusIndicator>;
   }
-  return <Badge variant="secondary">종료</Badge>;
+  return <StatusIndicator type="stopped">종료</StatusIndicator>;
 }
 
 export default function LeavesPage() {
   const { leaves, isLoading, createLeave, deleteLeave } = useLeaves();
   const { engineers } = useEngineers();
+  const flash = useFlash();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Leave | null>(null);
+  const [today, setToday] = useState("");
+  useEffect(() => {
+    setToday(new Date().toISOString().split("T")[0]);
+  }, []);
 
-  const form = useForm<LeaveFormValues>({
+  const {
+    control,
+    handleSubmit,
+    reset,
+    formState: { errors, isSubmitting },
+  } = useForm<LeaveFormValues>({
     resolver: zodResolver(leaveSchema),
     defaultValues: { engineerId: "", startDate: "", endDate: "", reason: "" },
   });
 
+  const engineerOptions: SelectProps.Option[] = engineers
+    .filter((e) => e.active)
+    .map((eng) => ({ value: eng.id, label: eng.name }));
+
   const openCreate = () => {
-    form.reset({ engineerId: "", startDate: "", endDate: "", reason: "" });
+    reset({ engineerId: "", startDate: "", endDate: "", reason: "" });
     setDialogOpen(true);
   };
 
@@ -93,199 +85,206 @@ export default function LeavesPage() {
         endDate: values.endDate,
         reason: values.reason ?? "",
       });
-      toast.success("휴가가 등록되었습니다");
+      flash.success("휴가가 등록되었습니다");
       setDialogOpen(false);
     } catch {
-      toast.error("휴가 등록에 실패했습니다");
+      flash.error("휴가 등록에 실패했습니다");
     }
   };
 
   const handleDelete = async () => {
     if (!deleteTarget) return;
     try {
-      // Build composite ID: engineerId::SK_suffix
       const compositeId = `${deleteTarget.engineerId}::LEAVE#${deleteTarget.startDate}#${deleteTarget.id}`;
       await deleteLeave(compositeId);
-      toast.success("휴가가 삭제되었습니다");
+      flash.success("휴가가 삭제되었습니다");
     } catch {
-      toast.error("삭제에 실패했습니다");
+      flash.error("삭제에 실패했습니다");
     }
     setDeleteTarget(null);
   };
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h2 className="text-xl font-semibold">휴가 목록</h2>
-        <Button onClick={openCreate}>
-          <Plus className="mr-2 h-4 w-4" />
-          휴가 등록
-        </Button>
-      </div>
+    <SpaceBetween size="l">
+      <Table
+        header={
+          <Header
+            actions={
+              <Button variant="primary" onClick={openCreate}>
+                휴가 등록
+              </Button>
+            }
+          >
+            휴가 목록
+          </Header>
+        }
+        columnDefinitions={[
+          {
+            id: "engineerName",
+            header: "엔지니어",
+            cell: (item: Leave) => item.engineerName,
+            sortingField: "engineerName",
+          },
+          {
+            id: "startDate",
+            header: "시작일",
+            cell: (item: Leave) => item.startDate,
+            sortingField: "startDate",
+          },
+          {
+            id: "endDate",
+            header: "종료일",
+            cell: (item: Leave) => item.endDate,
+            sortingField: "endDate",
+          },
+          {
+            id: "reason",
+            header: "사유",
+            cell: (item: Leave) => item.reason,
+          },
+          {
+            id: "status",
+            header: "상태",
+            cell: (item: Leave) =>
+              getStatusIndicator(item.startDate, item.endDate, today),
+          },
+          {
+            id: "actions",
+            header: "액션",
+            cell: (item: Leave) => (
+              <Button
+                variant="icon"
+                iconName="remove"
+                onClick={() => setDeleteTarget(item)}
+              />
+            ),
+          },
+        ]}
+        items={leaves}
+        loading={isLoading}
+        loadingText="로딩 중..."
+        empty={
+          <Box textAlign="center" color="inherit" padding="l">
+            <b>등록된 휴가가 없습니다</b>
+          </Box>
+        }
+      />
 
-      {isLoading ? (
-        <p className="text-center py-8 text-muted-foreground">로딩 중...</p>
-      ) : leaves.length === 0 ? (
-        <p className="text-center py-8 text-muted-foreground">
-          등록된 휴가가 없습니다
-        </p>
-      ) : (
-        <div className="rounded-md border">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>엔지니어</TableHead>
-                <TableHead>시작일</TableHead>
-                <TableHead>종료일</TableHead>
-                <TableHead>사유</TableHead>
-                <TableHead>상태</TableHead>
-                <TableHead>액션</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {leaves.map((leave) => (
-                <TableRow key={leave.id}>
-                  <TableCell>{leave.engineerName}</TableCell>
-                  <TableCell>{leave.startDate}</TableCell>
-                  <TableCell>{leave.endDate}</TableCell>
-                  <TableCell>{leave.reason}</TableCell>
-                  <TableCell>
-                    {getStatusBadge(leave.startDate, leave.endDate)}
-                  </TableCell>
-                  <TableCell>
-                    <AlertDialog>
-                      <AlertDialogTrigger asChild>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => setDeleteTarget(leave)}
-                        >
-                          <Trash2 className="h-4 w-4 text-destructive" />
-                        </Button>
-                      </AlertDialogTrigger>
-                    </AlertDialog>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </div>
-      )}
-
-      {/* Create Leave Dialog */}
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>휴가 등록</DialogTitle>
-          </DialogHeader>
-          <Form {...form}>
-            <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
-              <FormField
-                control={form.control}
-                name="engineerId"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>엔지니어</FormLabel>
-                    <Select
-                      onValueChange={field.onChange}
-                      defaultValue={field.value}
-                    >
-                      <FormControl>
-                        <SelectTrigger className="w-full">
-                          <SelectValue placeholder="엔지니어를 선택하세요" />
-                        </SelectTrigger>
-                      </FormControl>
-                      <SelectContent>
-                        {engineers
-                          .filter((e) => e.active)
-                          .map((eng) => (
-                            <SelectItem key={eng.id} value={eng.id}>
-                              {eng.name}
-                            </SelectItem>
-                          ))}
-                      </SelectContent>
-                    </Select>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={form.control}
-                name="startDate"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>시작일</FormLabel>
-                    <FormControl>
-                      <Input type="date" {...field} />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={form.control}
-                name="endDate"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>종료일</FormLabel>
-                    <FormControl>
-                      <Input type="date" {...field} />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={form.control}
-                name="reason"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>사유</FormLabel>
-                    <FormControl>
-                      <Textarea
-                        placeholder="휴가 사유를 입력하세요 (선택사항)"
-                        {...field}
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <DialogFooter>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setDialogOpen(false)}
-                >
-                  취소
-                </Button>
-                <Button type="submit">등록</Button>
-              </DialogFooter>
-            </form>
-          </Form>
-        </DialogContent>
-      </Dialog>
-
-      {/* Delete Confirmation AlertDialog */}
-      <AlertDialog
-        open={!!deleteTarget}
-        onOpenChange={(open) => !open && setDeleteTarget(null)}
+      {/* Create Leave Modal */}
+      <Modal
+        visible={dialogOpen}
+        onDismiss={() => setDialogOpen(false)}
+        header="휴가 등록"
+        footer={
+          <Box float="right">
+            <SpaceBetween direction="horizontal" size="xs">
+              <Button variant="link" onClick={() => setDialogOpen(false)}>
+                취소
+              </Button>
+              <Button
+                variant="primary"
+                onClick={() => handleSubmit(onSubmit)()}
+                loading={isSubmitting}
+              >
+                등록
+              </Button>
+            </SpaceBetween>
+          </Box>
+        }
       >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>휴가 삭제 확인</AlertDialogTitle>
-            <AlertDialogDescription>
-              &quot;{deleteTarget?.engineerName}&quot;의 휴가 (
-              {deleteTarget?.startDate} ~ {deleteTarget?.endDate})를
-              삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>취소</AlertDialogCancel>
-            <AlertDialogAction onClick={handleDelete}>삭제</AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-    </div>
+        <Form>
+          <SpaceBetween size="m">
+            <Controller
+              control={control}
+              name="engineerId"
+              render={({ field }) => (
+                <FormField
+                  label="엔지니어"
+                  errorText={errors.engineerId?.message}
+                >
+                  <Select
+                    selectedOption={
+                      engineerOptions.find((o) => o.value === field.value) ??
+                      null
+                    }
+                    onChange={({ detail }) =>
+                      field.onChange(detail.selectedOption.value ?? "")
+                    }
+                    options={engineerOptions}
+                    placeholder="엔지니어를 선택하세요"
+                  />
+                </FormField>
+              )}
+            />
+
+            <Controller
+              control={control}
+              name="startDate"
+              render={({ field }) => (
+                <FormField
+                  label="시작일"
+                  errorText={errors.startDate?.message}
+                >
+                  <DatePicker
+                    value={field.value ? toCloudscapeDate(field.value) : ""}
+                    onChange={({ detail }) =>
+                      field.onChange(fromCloudscapeDate(detail.value))
+                    }
+                    placeholder="YYYY/MM/DD"
+                  />
+                </FormField>
+              )}
+            />
+
+            <Controller
+              control={control}
+              name="endDate"
+              render={({ field }) => (
+                <FormField
+                  label="종료일"
+                  errorText={errors.endDate?.message}
+                >
+                  <DatePicker
+                    value={field.value ? toCloudscapeDate(field.value) : ""}
+                    onChange={({ detail }) =>
+                      field.onChange(fromCloudscapeDate(detail.value))
+                    }
+                    placeholder="YYYY/MM/DD"
+                  />
+                </FormField>
+              )}
+            />
+
+            <Controller
+              control={control}
+              name="reason"
+              render={({ field }) => (
+                <FormField
+                  label="사유"
+                  errorText={errors.reason?.message}
+                >
+                  <Textarea
+                    value={field.value ?? ""}
+                    onChange={({ detail }) => field.onChange(detail.value)}
+                    placeholder="휴가 사유를 입력하세요 (선택사항)"
+                  />
+                </FormField>
+              )}
+            />
+          </SpaceBetween>
+        </Form>
+      </Modal>
+
+      {/* Delete Confirmation */}
+      <ConfirmModal
+        visible={!!deleteTarget}
+        title="휴가 삭제 확인"
+        description={`"${deleteTarget?.engineerName}"의 휴가 (${deleteTarget?.startDate} ~ ${deleteTarget?.endDate})를 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.`}
+        confirmLabel="삭제"
+        cancelLabel="취소"
+        onConfirm={handleDelete}
+        onDismiss={() => setDeleteTarget(null)}
+      />
+    </SpaceBetween>
   );
 }

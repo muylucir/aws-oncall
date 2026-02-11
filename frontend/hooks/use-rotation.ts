@@ -1,7 +1,11 @@
 import useSWR from "swr";
 import type { RotationConfig } from "@/lib/types";
 
-const fetcher = (url: string) => fetch(url).then((res) => res.json());
+const fetcher = (url: string) =>
+  fetch(url).then((res) => {
+    if (!res.ok) throw new Error(`Failed to fetch: ${res.status}`);
+    return res.json();
+  });
 
 export function useRotation(teamId: string) {
   const { data, error, isLoading, mutate } = useSWR<RotationConfig>(

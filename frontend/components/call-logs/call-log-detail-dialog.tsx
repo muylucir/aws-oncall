@@ -2,33 +2,53 @@
 
 import { format } from "date-fns";
 import { ko } from "date-fns/locale";
-import { Badge } from "@/components/ui/badge";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Separator } from "@/components/ui/separator";
-import { ScrollArea } from "@/components/ui/scroll-area";
+
+import Modal from "@cloudscape-design/components/modal";
+import Box from "@cloudscape-design/components/box";
+import SpaceBetween from "@cloudscape-design/components/space-between";
+import ColumnLayout from "@cloudscape-design/components/column-layout";
+import StatusIndicator from "@cloudscape-design/components/status-indicator";
+
+import Badge from "@cloudscape-design/components/badge";
+
 import type { AlertLog, CallAttempt } from "@/lib/types";
 
-function attemptStatusBadge(status: CallAttempt["status"]) {
+function attemptStatusIndicator(status: CallAttempt["status"]) {
   switch (status) {
     case "acknowledged":
-      return <Badge className="bg-green-100 text-green-800 hover:bg-green-100">확인</Badge>;
+      return <StatusIndicator type="success">확인</StatusIndicator>;
     case "connected":
-      return <Badge className="bg-blue-100 text-blue-800 hover:bg-blue-100">연결됨</Badge>;
+      return <StatusIndicator type="info">연결됨</StatusIndicator>;
     case "initiated":
-      return <Badge className="bg-sky-100 text-sky-800 hover:bg-sky-100">발신중</Badge>;
+      return <StatusIndicator type="in-progress">발신중</StatusIndicator>;
     case "no-answer":
-      return <Badge variant="secondary">무응답</Badge>;
+      return <StatusIndicator type="stopped">무응답</StatusIndicator>;
     case "failed":
-      return <Badge variant="destructive">실패</Badge>;
+      return <StatusIndicator type="error">실패</StatusIndicator>;
     case "busy":
-      return <Badge className="bg-yellow-100 text-yellow-800 hover:bg-yellow-100">통화중</Badge>;
+      return <StatusIndicator type="warning">통화중</StatusIndicator>;
     default:
-      return <Badge variant="secondary">{status}</Badge>;
+      return <StatusIndicator type="info">{status}</StatusIndicator>;
+  }
+}
+
+/** Color for the timeline dot based on attempt status */
+function dotColor(status: CallAttempt["status"]): string {
+  switch (status) {
+    case "acknowledged":
+      return "#037f0c";
+    case "connected":
+      return "#0972d3";
+    case "initiated":
+      return "#0972d3";
+    case "no-answer":
+      return "#5f6b7a";
+    case "failed":
+      return "#d91515";
+    case "busy":
+      return "#8d6605";
+    default:
+      return "#5f6b7a";
   }
 }
 
@@ -44,80 +64,166 @@ export function CallLogDetailDialog({
   if (!log) return null;
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-xl">
-        <DialogHeader>
-          <DialogTitle className="text-base">{log.alertTitle}</DialogTitle>
-        </DialogHeader>
+    <Modal
+      visible={open}
+      onDismiss={() => onOpenChange(false)}
+      header={log.alertTitle}
+      size="medium"
+    >
+      <SpaceBetween size="l">
+        {/* Alert Source */}
+        <Box>
+          <Box variant="awsui-key-label" display="inline">알림 소스: </Box>
+          <Badge color="blue">{log.alertSource ?? 'datadog'}</Badge>
+        </Box>
 
-        <div className="space-y-1 text-sm">
-          <div className="flex justify-between">
-            <span className="text-muted-foreground">모니터 ID</span>
-            <span className="font-mono">{log.monitorId}</span>
+        {/* Metadata */}
+        <ColumnLayout columns={3} variant="text-grid">
+          <div>
+            <Box variant="awsui-key-label">소스 알림 ID</Box>
+            <Box variant="code">{log.sourceAlertId ?? log.monitorId ?? '-'}</Box>
           </div>
-          <div className="flex justify-between">
-            <span className="text-muted-foreground">생성 시각</span>
-            <span>
+          <div>
+            <Box variant="awsui-key-label">생성 시각</Box>
+            <Box>
               {format(new Date(log.createdAt), "yyyy-MM-dd HH:mm:ss", {
                 locale: ko,
               })}
-            </span>
+            </Box>
           </div>
-          <div className="flex justify-between">
-            <span className="text-muted-foreground">팀</span>
-            <span>{log.teamName}</span>
+          <div>
+            <Box variant="awsui-key-label">팀</Box>
+            <Box>{log.teamName}</Box>
           </div>
-        </div>
+        </ColumnLayout>
 
-        <Separator />
+        {/* Divider */}
+        <Box padding={{ top: "xs", bottom: "xs" }}>
+          <hr
+            style={{
+              border: "none",
+              borderTop: "1px solid #e9ebed",
+              margin: 0,
+            }}
+          />
+        </Box>
 
+        {/* Call Attempts Timeline */}
         <div>
-          <h4 className="text-sm font-semibold mb-3">콜 시도 이력</h4>
-          <div className="relative pl-6">
-            <div className="absolute left-2 top-1 bottom-1 w-px bg-border" />
-            <div className="space-y-4">
+          <Box variant="h4" margin={{ bottom: "s" }}>
+            콜 시도 이력
+          </Box>
+          <div style={{ position: "relative", paddingLeft: 24 }}>
+            {/* Vertical timeline line */}
+            <div
+              style={{
+                position: "absolute",
+                left: 8,
+                top: 4,
+                bottom: 4,
+                width: 1,
+                backgroundColor: "#e9ebed",
+              }}
+            />
+            <SpaceBetween size="m">
               {log.callAttempts.map((attempt, i) => (
-                <div key={i} className="relative">
-                  <div className="absolute -left-4 top-1.5 h-2.5 w-2.5 rounded-full border-2 border-background bg-primary" />
-                  <div className="rounded-md border p-3 space-y-1.5">
-                    <div className="flex items-center justify-between">
-                      <span className="text-sm font-medium">
+                <div key={i} style={{ position: "relative" }}>
+                  {/* Timeline dot */}
+                  <div
+                    style={{
+                      position: "absolute",
+                      left: -20,
+                      top: 6,
+                      width: 10,
+                      height: 10,
+                      borderRadius: "50%",
+                      backgroundColor: dotColor(attempt.status),
+                      border: "2px solid #ffffff",
+                    }}
+                  />
+                  {/* Attempt card */}
+                  <div
+                    style={{
+                      border: "1px solid #e9ebed",
+                      borderRadius: 8,
+                      padding: 12,
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        marginBottom: 6,
+                      }}
+                    >
+                      <Box fontWeight="bold" fontSize="body-s">
                         #{attempt.attempt} {attempt.engineerName}
-                      </span>
-                      {attemptStatusBadge(attempt.status)}
+                      </Box>
+                      {attemptStatusIndicator(attempt.status)}
                     </div>
-                    <div className="text-xs text-muted-foreground space-y-0.5">
-                      <div>전화번호: {attempt.phoneNumber}</div>
-                      <div>
+                    <SpaceBetween size="xxxs">
+                      <Box color="text-body-secondary" fontSize="body-s">
+                        전화번호: {attempt.phoneNumber}
+                      </Box>
+                      <Box color="text-body-secondary" fontSize="body-s">
                         시각:{" "}
-                        {format(
-                          new Date(attempt.calledAt),
-                          "HH:mm:ss",
-                          { locale: ko }
-                        )}
-                      </div>
+                        {format(new Date(attempt.calledAt), "HH:mm:ss", {
+                          locale: ko,
+                        })}
+                      </Box>
                       {attempt.duration > 0 && (
-                        <div>통화시간: {attempt.duration}초</div>
+                        <Box color="text-body-secondary" fontSize="body-s">
+                          통화시간: {attempt.duration}초
+                        </Box>
                       )}
-                    </div>
+                    </SpaceBetween>
                   </div>
                 </div>
               ))}
-            </div>
+            </SpaceBetween>
           </div>
         </div>
 
-        <Separator />
+        {/* Divider */}
+        <Box padding={{ top: "xs", bottom: "xs" }}>
+          <hr
+            style={{
+              border: "none",
+              borderTop: "1px solid #e9ebed",
+              margin: 0,
+            }}
+          />
+        </Box>
 
+        {/* Raw Payload */}
         <div>
-          <h4 className="text-sm font-semibold mb-2">원본 페이로드</h4>
-          <ScrollArea className="h-[200px] rounded-md border">
-            <pre className="p-3 text-xs font-mono whitespace-pre-wrap">
+          <Box variant="h4" margin={{ bottom: "s" }}>
+            원본 페이로드
+          </Box>
+          <div
+            style={{
+              height: 200,
+              overflowY: "auto",
+              border: "1px solid #e9ebed",
+              borderRadius: 8,
+              padding: 12,
+            }}
+          >
+            <pre
+              style={{
+                margin: 0,
+                fontSize: 12,
+                fontFamily: "monospace",
+                whiteSpace: "pre-wrap",
+                wordBreak: "break-all",
+              }}
+            >
               {JSON.stringify(log.alertPayload, null, 2)}
             </pre>
-          </ScrollArea>
+          </div>
         </div>
-      </DialogContent>
-    </Dialog>
+      </SpaceBetween>
+    </Modal>
   );
 }

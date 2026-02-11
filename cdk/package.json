@@ -22,8 +22,11 @@
     "typescript": "~5.9.3"
   },
   "dependencies": {
+    "@aws-sdk/client-bedrock-runtime": "^3.987.0",
     "@aws-sdk/client-connect": "^3.986.0",
     "@aws-sdk/client-dynamodb": "^3.986.0",
+    "@aws-sdk/client-eventbridge": "^3.987.0",
+    "@aws-sdk/client-sfn": "^3.986.0",
     "@aws-sdk/client-sns": "^3.986.0",
     "@aws-sdk/lib-dynamodb": "^3.986.0",
     "aws-cdk-lib": "2.215.0",

@@ -1,18 +1,8 @@
 "use client";
 
 import { useState, useMemo, useCallback } from "react";
-import {
-  ChevronLeft,
-  ChevronRight,
-  ChevronUp,
-  ChevronDown,
-  Plus,
-  X,
-  Trash2,
-} from "lucide-react";
-import { useForm } from "react-hook-form";
+import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { toast } from "sonner";
 import {
   format,
   startOfMonth,
@@ -24,46 +14,22 @@ import {
 } from "date-fns";
 import { ko } from "date-fns/locale";
 
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogFooter,
-} from "@/components/ui/dialog";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import {
-  Form,
-  FormControl,
-  FormField,
-  FormItem,
-  FormLabel,
-  FormMessage,
-} from "@/components/ui/form";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { Textarea } from "@/components/ui/textarea";
+import Tabs from "@cloudscape-design/components/tabs";
+import Container from "@cloudscape-design/components/container";
+import Header from "@cloudscape-design/components/header";
+import SpaceBetween from "@cloudscape-design/components/space-between";
+import Button from "@cloudscape-design/components/button";
+import Box from "@cloudscape-design/components/box";
+import Modal from "@cloudscape-design/components/modal";
+import FormField from "@cloudscape-design/components/form-field";
+import Select, { type SelectProps } from "@cloudscape-design/components/select";
+import DatePicker from "@cloudscape-design/components/date-picker";
+import Textarea from "@cloudscape-design/components/textarea";
+import CloudscapeTable from "@cloudscape-design/components/table";
+import Spinner from "@cloudscape-design/components/spinner";
+import ColumnLayout from "@cloudscape-design/components/column-layout";
+
+import { useFlash } from "@/components/cloudscape/flash-context";
 import { useSchedules } from "@/hooks/use-schedules";
 import { useTeams } from "@/hooks/use-teams";
 import { useEngineers } from "@/hooks/use-engineers";
@@ -71,25 +37,38 @@ import { useRotation } from "@/hooks/use-rotation";
 import { overrideSchema, type OverrideFormValues } from "@/lib/validators";
 import type { ComputedScheduleEntry } from "@/lib/types";
 
-// ─── Team color helpers ─────────────────────────────────────────────────────
+import styles from "@/components/schedule-calendar.module.css";
 
-const TEAM_BG: Record<string, string> = {
-  platform: "bg-blue-200 text-blue-900",
-  payment: "bg-green-200 text-green-900",
-  security: "bg-purple-200 text-purple-900",
+// ─── Date format conversion helpers ─────────────────────────────────────────
+// Cloudscape DatePicker uses YYYY/MM/DD, our data model uses YYYY-MM-DD
+
+function toCloudscapeDate(isoDate: string): string {
+  return isoDate.replace(/-/g, "/");
+}
+
+function fromCloudscapeDate(csDate: string): string {
+  return csDate.replace(/\//g, "-");
+}
+
+// ─── Team color helpers (CSS module classes) ────────────────────────────────
+
+const TEAM_STYLE: Record<string, string> = {
+  platform: styles.teamPlatform,
+  payment: styles.teamPayment,
+  security: styles.teamSecurity,
 };
 
-const TEAM_BG_OVERRIDE: Record<string, string> = {
-  platform: "bg-orange-200 text-orange-900",
-  payment: "bg-orange-200 text-orange-900",
-  security: "bg-orange-200 text-orange-900",
-};
-
-function entryBadgeClass(entry: ComputedScheduleEntry): string {
+function entryBadgeClassName(entry: ComputedScheduleEntry): string {
   if (entry.source === "override") {
-    return TEAM_BG_OVERRIDE[entry.teamName] ?? "bg-orange-200 text-orange-900";
+    return `${styles.entryBadge} ${styles.teamOverride}`;
   }
-  return TEAM_BG[entry.teamName] ?? "bg-gray-200 text-gray-900";
+  const teamClass = TEAM_STYLE[entry.teamName] ?? styles.teamDefault;
+  return `${styles.entryBadge} ${teamClass}`;
+}
+
+function teamBadgeClassName(teamName: string): string {
+  const teamClass = TEAM_STYLE[teamName] ?? styles.teamDefault;
+  return `${styles.teamBadge} ${teamClass}`;
 }
 
 // ─── Day names for handoff / calendar ───────────────────────────────────────
@@ -102,6 +81,7 @@ function RotationConfigCard({ teamName }: { teamName: string }) {
   const { rotation, isLoading, updateRotation } = useRotation(teamName);
   const { teams } = useTeams();
   const { engineers } = useEngineers();
+  const flash = useFlash();
 
   const [order, setOrder] = useState<string[]>([]);
   const [handoffDay, setHandoffDay] = useState<number>(1);
@@ -111,9 +91,9 @@ function RotationConfigCard({ teamName }: { teamName: string }) {
 
   // Sync from rotation data once loaded
   if (rotation && !initialized) {
-    setOrder(rotation.rotationOrder);
-    setHandoffDay(rotation.handoffDay);
-    setStartDate(rotation.rotationStartDate);
+    setOrder(rotation.rotationOrder ?? []);
+    setHandoffDay(rotation.handoffDay ?? 1);
+    setStartDate(rotation.rotationStartDate ?? "");
     setInitialized(true);
   }
 
@@ -162,144 +142,146 @@ function RotationConfigCard({ teamName }: { teamName: string }) {
         handoffDay,
         rotationStartDate: startDate,
       });
-      toast.success(`${teamName} 로테이션 설정이 저장되었습니다`);
+      flash.success(`${teamName} 로테이션 설정이 저장되었습니다`);
     } catch {
-      toast.error("로테이션 설정 저장에 실패했습니다");
+      flash.error("로테이션 설정 저장에 실패했습니다");
     } finally {
       setSaving(false);
     }
   };
 
+  // Handoff day select options
+  const handoffDayOptions: SelectProps.Option[] = DAY_NAMES.map(
+    (name, idx) => ({
+      value: String(idx),
+      label: name,
+    })
+  );
+
+  const selectedHandoffDay =
+    handoffDayOptions.find((o) => o.value === String(handoffDay)) ?? null;
+
+  // Available member select options
+  const availableMemberOptions: SelectProps.Option[] = availableMembers.map(
+    (m) => ({
+      value: m.engineerId,
+      label: m.engineerName,
+    })
+  );
+
   if (isLoading) {
     return (
-      <Card>
-        <CardHeader>
-          <CardTitle>{teamName}</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <p className="text-sm text-muted-foreground">로딩 중...</p>
-        </CardContent>
-      </Card>
+      <Container header={<Header variant="h3">{teamName}</Header>}>
+        <Box textAlign="center" padding="l">
+          <Spinner size="normal" />
+          <Box variant="p" color="text-status-inactive" padding={{ top: "xs" }}>
+            로딩 중...
+          </Box>
+        </Box>
+      </Container>
     );
   }
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>{teamName}</CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-4">
+    <Container header={<Header variant="h3">{teamName}</Header>}>
+      <SpaceBetween size="m">
         {/* Rotation order list */}
         <div>
-          <p className="text-sm font-medium mb-2">로테이션 순서</p>
+          <Box variant="h4" margin={{ bottom: "xs" }}>
+            로테이션 순서
+          </Box>
           {order.length === 0 ? (
-            <p className="text-sm text-muted-foreground">
+            <Box variant="p" color="text-status-inactive">
               멤버가 없습니다. 아래에서 추가해주세요.
-            </p>
+            </Box>
           ) : (
-            <div className="space-y-1">
+            <SpaceBetween size="xxs">
               {order.map((engId, idx) => (
-                <div
-                  key={engId}
-                  className="flex items-center gap-2 rounded-md border px-3 py-1.5 text-sm"
-                >
-                  <span className="text-muted-foreground w-5 text-center">
-                    {idx + 1}
+                <div key={engId} className={styles.rotationItem}>
+                  <span className={styles.rotationIndex}>{idx + 1}</span>
+                  <span className={styles.rotationName}>
+                    {engineerNameById(engId)}
                   </span>
-                  <span className="flex-1">{engineerNameById(engId)}</span>
                   <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    className="h-6 w-6"
+                    variant="icon"
+                    iconName="angle-up"
                     onClick={() => moveUp(idx)}
                     disabled={idx === 0}
-                  >
-                    <ChevronUp className="h-3.5 w-3.5" />
-                  </Button>
+                    ariaLabel="위로 이동"
+                  />
                   <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    className="h-6 w-6"
+                    variant="icon"
+                    iconName="angle-down"
                     onClick={() => moveDown(idx)}
                     disabled={idx === order.length - 1}
-                  >
-                    <ChevronDown className="h-3.5 w-3.5" />
-                  </Button>
+                    ariaLabel="아래로 이동"
+                  />
                   <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    className="h-6 w-6 text-destructive hover:text-destructive"
+                    variant="icon"
+                    iconName="close"
                     onClick={() => remove(idx)}
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </Button>
+                    ariaLabel="제거"
+                  />
                 </div>
               ))}
-            </div>
+            </SpaceBetween>
           )}
 
           {availableMembers.length > 0 && (
-            <div className="mt-2">
-              <Select onValueChange={(v) => addMember(v)}>
-                <SelectTrigger className="w-full">
-                  <SelectValue placeholder="멤버 추가" />
-                </SelectTrigger>
-                <SelectContent>
-                  {availableMembers.map((m) => (
-                    <SelectItem key={m.engineerId} value={m.engineerId}>
-                      {m.engineerName}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+            <Box margin={{ top: "xs" }}>
+              <Select
+                placeholder="멤버 추가"
+                options={availableMemberOptions}
+                selectedOption={null}
+                onChange={({ detail }) => {
+                  if (detail.selectedOption.value) {
+                    addMember(detail.selectedOption.value);
+                  }
+                }}
+              />
+            </Box>
           )}
         </div>
 
         {/* Handoff day */}
-        <div>
-          <p className="text-sm font-medium mb-2">교대 요일</p>
+        <FormField label="교대 요일">
           <Select
-            value={String(handoffDay)}
-            onValueChange={(v) => setHandoffDay(Number(v))}
-          >
-            <SelectTrigger className="w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {DAY_NAMES.map((name, idx) => (
-                <SelectItem key={idx} value={String(idx)}>
-                  {name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
+            options={handoffDayOptions}
+            selectedOption={selectedHandoffDay}
+            onChange={({ detail }) => {
+              setHandoffDay(Number(detail.selectedOption.value));
+            }}
+          />
+        </FormField>
 
         {/* Rotation start date */}
-        <div>
-          <p className="text-sm font-medium mb-2">로테이션 기준 시작일</p>
-          <input
-            type="date"
-            className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm transition-colors file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
-            value={startDate}
-            onChange={(e) => setStartDate(e.target.value)}
+        <FormField label="로테이션 기준 시작일">
+          <DatePicker
+            value={startDate ? toCloudscapeDate(startDate) : ""}
+            onChange={({ detail }) => {
+              setStartDate(fromCloudscapeDate(detail.value));
+            }}
+            placeholder="YYYY/MM/DD"
+            openCalendarAriaLabel={(selectedDate) =>
+              selectedDate
+                ? `선택된 날짜: ${selectedDate}`
+                : "날짜 선택"
+            }
           />
-        </div>
+        </FormField>
 
         {/* Save */}
         <Button
-          className="w-full"
+          variant="primary"
           onClick={handleSave}
           disabled={saving || order.length === 0}
+          loading={saving}
+          fullWidth
         >
           {saving ? "저장 중..." : "저장"}
         </Button>
-      </CardContent>
-    </Card>
+      </SpaceBetween>
+    </Container>
   );
 }
 
@@ -316,18 +298,24 @@ export default function SchedulesPage() {
   });
   const { teams } = useTeams();
   const { engineers } = useEngineers();
+  const flash = useFlash();
 
   const [overrideDialogOpen, setOverrideDialogOpen] = useState(false);
   const [prefillDate, setPrefillDate] = useState<string>("");
 
-  const form = useForm<OverrideFormValues>({
+  const {
+    control,
+    handleSubmit,
+    reset,
+    formState: { errors },
+  } = useForm<OverrideFormValues>({
     resolver: zodResolver(overrideSchema),
     defaultValues: { teamName: "", date: "", engineerId: "", reason: "" },
   });
 
   const openOverrideDialog = useCallback(
     (date?: string) => {
-      form.reset({
+      reset({
         teamName: "",
         date: date ?? "",
         engineerId: "",
@@ -336,7 +324,7 @@ export default function SchedulesPage() {
       setPrefillDate(date ?? "");
       setOverrideDialogOpen(true);
     },
-    [form]
+    [reset]
   );
 
   const onOverrideSubmit = async (values: OverrideFormValues) => {
@@ -347,11 +335,11 @@ export default function SchedulesPage() {
         engineerId: values.engineerId,
         reason: values.reason,
       });
-      toast.success("오버라이드가 생성되었습니다");
+      flash.success("오버라이드가 생성되었습니다");
       setOverrideDialogOpen(false);
-      form.reset();
+      reset();
     } catch {
-      toast.error("오버라이드 생성에 실패했습니다");
+      flash.error("오버라이드 생성에 실패했습니다");
     }
   };
 
@@ -359,9 +347,9 @@ export default function SchedulesPage() {
     const id = `${entry.teamName}::${entry.date}`;
     try {
       await deleteOverride(id);
-      toast.success("오버라이드가 삭제되었습니다");
+      flash.success("오버라이드가 삭제되었습니다");
     } catch {
-      toast.error("오버라이드 삭제에 실패했습니다");
+      flash.error("오버라이드 삭제에 실패했습니다");
     }
   };
 
@@ -389,332 +377,369 @@ export default function SchedulesPage() {
     [entries]
   );
 
-  return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h2 className="text-xl font-semibold">스케줄 관리</h2>
+  // ── Select options ──
+
+  const teamOptions: SelectProps.Option[] = teams.map((t) => ({
+    value: t.name,
+    label: t.name,
+  }));
+
+  const engineerOptions: SelectProps.Option[] = engineers
+    .filter((e) => e.active)
+    .map((e) => ({
+      value: e.id,
+      label: e.name,
+    }));
+
+  // ── Tab content builders ──
+
+  const calendarContent = (
+    <div className={styles.calendarWrapper}>
+      {/* Month navigation */}
+      <div className={styles.monthNav}>
+        <Button
+          variant="icon"
+          iconName="angle-left"
+          onClick={() => setCurrentMonth(subMonths(currentMonth, 1))}
+          ariaLabel="이전 달"
+        />
+        <span className={styles.monthTitle}>
+          {format(currentMonth, "yyyy년 M월", { locale: ko })}
+        </span>
+        <Button
+          variant="icon"
+          iconName="angle-right"
+          onClick={() => setCurrentMonth(addMonths(currentMonth, 1))}
+          ariaLabel="다음 달"
+        />
       </div>
 
-      <Tabs defaultValue="calendar">
-        <TabsList>
-          <TabsTrigger value="calendar">캘린더</TabsTrigger>
-          <TabsTrigger value="rotation">로테이션 설정</TabsTrigger>
-          <TabsTrigger value="overrides">오버라이드</TabsTrigger>
-        </TabsList>
-
-        {/* ── Tab 1: Calendar ── */}
-        <TabsContent value="calendar">
-          <div className="rounded-md border p-4">
-            {/* Month navigation */}
-            <div className="flex items-center justify-between mb-4">
-              <Button
-                variant="outline"
-                size="icon"
-                onClick={() => setCurrentMonth(subMonths(currentMonth, 1))}
-              >
-                <ChevronLeft className="h-4 w-4" />
-              </Button>
-              <h3 className="font-semibold">
-                {format(currentMonth, "yyyy년 M월", { locale: ko })}
-              </h3>
-              <Button
-                variant="outline"
-                size="icon"
-                onClick={() => setCurrentMonth(addMonths(currentMonth, 1))}
-              >
-                <ChevronRight className="h-4 w-4" />
-              </Button>
+      {isLoading ? (
+        <div className={styles.loadingText}>
+          <Spinner size="normal" />
+          <Box variant="p" color="text-status-inactive" margin={{ top: "xs" }}>
+            로딩 중...
+          </Box>
+        </div>
+      ) : (
+        <div className={styles.calendarGrid}>
+          {/* Day-of-week headers */}
+          {DAY_NAMES.map((d) => (
+            <div key={d} className={styles.dayHeader}>
+              {d}
             </div>
+          ))}
 
-            {isLoading ? (
-              <p className="text-center py-8 text-muted-foreground">
-                로딩 중...
-              </p>
-            ) : (
-              <div className="grid grid-cols-7 gap-px bg-muted rounded-md overflow-hidden">
-                {/* Day-of-week headers */}
-                {DAY_NAMES.map((d) => (
-                  <div
-                    key={d}
-                    className="bg-background p-2 text-center text-sm font-medium text-muted-foreground"
-                  >
-                    {d}
-                  </div>
-                ))}
+          {/* Empty cells before month start */}
+          {Array.from({ length: startDayOfWeek }).map((_, i) => (
+            <div key={`empty-${i}`} className={styles.emptyCell} />
+          ))}
 
-                {/* Empty cells before month start */}
-                {Array.from({ length: startDayOfWeek }).map((_, i) => (
-                  <div
-                    key={`empty-${i}`}
-                    className="bg-background p-2 min-h-[90px]"
-                  />
-                ))}
+          {/* Day cells */}
+          {days.map((day) => {
+            const dateStr = format(day, "yyyy-MM-dd");
+            const dayEntries = entriesByDate.get(dateStr) ?? [];
 
-                {/* Day cells */}
-                {days.map((day) => {
-                  const dateStr = format(day, "yyyy-MM-dd");
-                  const dayEntries = entriesByDate.get(dateStr) ?? [];
-
-                  return (
+            return (
+              <div
+                key={dateStr}
+                className={styles.dayCell}
+                onClick={() => openOverrideDialog(dateStr)}
+              >
+                <span className={styles.dayNumber}>{format(day, "d")}</span>
+                <div className={styles.entriesContainer}>
+                  {dayEntries.map((entry) => (
                     <div
-                      key={dateStr}
-                      className="bg-background p-1.5 min-h-[90px] cursor-pointer hover:bg-muted/40 transition-colors"
-                      onClick={() => openOverrideDialog(dateStr)}
+                      key={`${entry.teamName}-${entry.date}`}
+                      className={entryBadgeClassName(entry)}
+                      title={`${entry.teamName}: ${entry.engineerName}${entry.source === "override" ? " (오버라이드)" : ""}${entry.source === "skip" ? " (대체)" : ""}`}
                     >
-                      <span className="text-xs font-medium">
-                        {format(day, "d")}
+                      {entry.source === "skip" && (
+                        <span className={styles.skipMarker}>*</span>
+                      )}
+                      <span className={styles.entryName}>
+                        {entry.engineerName}
                       </span>
-                      <div className="mt-1 space-y-0.5">
-                        {dayEntries.map((entry) => (
-                          <div
-                            key={`${entry.teamName}-${entry.date}`}
-                            className={`text-[10px] px-1 py-0.5 rounded truncate flex items-center gap-0.5 ${entryBadgeClass(entry)}`}
-                            title={`${entry.teamName}: ${entry.engineerName}${entry.source === "override" ? " (오버라이드)" : ""}${entry.source === "skip" ? " (대체)" : ""}`}
-                          >
-                            {entry.source === "skip" && (
-                              <span className="font-bold">*</span>
-                            )}
-                            <span className="truncate">
-                              {entry.engineerName}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
                     </div>
-                  );
-                })}
+                  ))}
+                </div>
               </div>
-            )}
+            );
+          })}
+        </div>
+      )}
 
-            {/* Legend */}
-            <div className="flex items-center gap-4 mt-3 text-xs text-muted-foreground">
-              <div className="flex items-center gap-1">
-                <span className="inline-block w-3 h-3 rounded bg-blue-200" />
-                platform
-              </div>
-              <div className="flex items-center gap-1">
-                <span className="inline-block w-3 h-3 rounded bg-green-200" />
-                payment
-              </div>
-              <div className="flex items-center gap-1">
-                <span className="inline-block w-3 h-3 rounded bg-purple-200" />
-                security
-              </div>
-              <div className="flex items-center gap-1">
-                <span className="inline-block w-3 h-3 rounded bg-orange-200" />
-                오버라이드
-              </div>
-              <div className="flex items-center gap-1">
-                <span className="font-bold">*</span>
-                대체 (휴가)
-              </div>
-            </div>
-          </div>
-        </TabsContent>
+      {/* Legend */}
+      <div className={styles.legend}>
+        <div className={styles.legendItem}>
+          <span
+            className={`${styles.legendSwatch} ${styles.legendSwatchPlatform}`}
+          />
+          platform
+        </div>
+        <div className={styles.legendItem}>
+          <span
+            className={`${styles.legendSwatch} ${styles.legendSwatchPayment}`}
+          />
+          payment
+        </div>
+        <div className={styles.legendItem}>
+          <span
+            className={`${styles.legendSwatch} ${styles.legendSwatchSecurity}`}
+          />
+          security
+        </div>
+        <div className={styles.legendItem}>
+          <span
+            className={`${styles.legendSwatch} ${styles.legendSwatchOverride}`}
+          />
+          오버라이드
+        </div>
+        <div className={styles.legendItem}>
+          <span style={{ fontWeight: 700 }}>*</span>
+          대체 (휴가)
+        </div>
+      </div>
+    </div>
+  );
 
-        {/* ── Tab 2: Rotation config ── */}
-        <TabsContent value="rotation">
-          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-            {teams.map((team) => (
-              <RotationConfigCard key={team.id} teamName={team.name} />
-            ))}
-            {teams.length === 0 && (
-              <p className="text-sm text-muted-foreground col-span-full text-center py-8">
-                등록된 팀이 없습니다
-              </p>
-            )}
-          </div>
-        </TabsContent>
+  const rotationContent = (
+    <SpaceBetween size="l">
+      {teams.length === 0 ? (
+        <Box textAlign="center" padding="l" color="text-status-inactive">
+          등록된 팀이 없습니다
+        </Box>
+      ) : (
+        <ColumnLayout columns={3} variant="default">
+          {teams.map((team) => (
+            <RotationConfigCard key={team.id} teamName={team.name} />
+          ))}
+        </ColumnLayout>
+      )}
+    </SpaceBetween>
+  );
 
-        {/* ── Tab 3: Overrides ── */}
-        <TabsContent value="overrides">
-          <div className="space-y-4">
-            <div className="flex justify-end">
-              <Button onClick={() => openOverrideDialog()}>
-                <Plus className="mr-2 h-4 w-4" />
+  const overridesContent = (
+    <SpaceBetween size="m">
+      <CloudscapeTable
+        header={
+          <Header
+            variant="h3"
+            actions={
+              <Button
+                variant="primary"
+                iconName="add-plus"
+                onClick={() => openOverrideDialog()}
+              >
                 오버라이드 추가
               </Button>
-            </div>
+            }
+          >
+            오버라이드 목록
+          </Header>
+        }
+        loading={isLoading}
+        loadingText="로딩 중..."
+        items={overrideEntries}
+        empty={
+          <Box textAlign="center" padding="l" color="text-status-inactive">
+            이 달에 등록된 오버라이드가 없습니다
+          </Box>
+        }
+        columnDefinitions={[
+          {
+            id: "team",
+            header: "팀",
+            cell: (item: ComputedScheduleEntry) => (
+              <span className={teamBadgeClassName(item.teamName)}>
+                {item.teamName}
+              </span>
+            ),
+            width: 140,
+          },
+          {
+            id: "date",
+            header: "날짜",
+            cell: (item: ComputedScheduleEntry) => item.date,
+            width: 140,
+          },
+          {
+            id: "engineer",
+            header: "담당자",
+            cell: (item: ComputedScheduleEntry) => item.engineerName,
+            width: 160,
+          },
+          {
+            id: "reason",
+            header: "사유",
+            cell: () => "-",
+          },
+          {
+            id: "actions",
+            header: "액션",
+            cell: (item: ComputedScheduleEntry) => (
+              <Button
+                variant="icon"
+                iconName="remove"
+                onClick={() => handleDeleteOverride(item)}
+                ariaLabel="오버라이드 삭제"
+              />
+            ),
+            width: 80,
+          },
+        ]}
+      />
+    </SpaceBetween>
+  );
 
-            {isLoading ? (
-              <p className="text-center py-8 text-muted-foreground">
-                로딩 중...
-              </p>
-            ) : overrideEntries.length === 0 ? (
-              <p className="text-center py-8 text-muted-foreground">
-                이 달에 등록된 오버라이드가 없습니다
-              </p>
-            ) : (
-              <div className="rounded-md border">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>팀</TableHead>
-                      <TableHead>날짜</TableHead>
-                      <TableHead>담당자</TableHead>
-                      <TableHead>사유</TableHead>
-                      <TableHead className="w-[80px]">액션</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {overrideEntries.map((entry) => (
-                      <TableRow key={`${entry.teamName}-${entry.date}`}>
-                        <TableCell>
-                          <Badge
-                            variant="secondary"
-                            className={
-                              TEAM_BG[entry.teamName] ??
-                              "bg-gray-200 text-gray-900"
-                            }
-                          >
-                            {entry.teamName}
-                          </Badge>
-                        </TableCell>
-                        <TableCell>{entry.date}</TableCell>
-                        <TableCell>{entry.engineerName}</TableCell>
-                        <TableCell className="text-muted-foreground">
-                          -
-                        </TableCell>
-                        <TableCell>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="h-8 w-8 text-destructive hover:text-destructive"
-                            onClick={() => handleDeleteOverride(entry)}
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </Button>
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </div>
-            )}
-          </div>
-        </TabsContent>
-      </Tabs>
+  return (
+    <SpaceBetween size="l">
+      <Header variant="h1">스케줄 관리</Header>
+
+      <Tabs
+        tabs={[
+          {
+            id: "calendar",
+            label: "캘린더",
+            content: calendarContent,
+          },
+          {
+            id: "rotation",
+            label: "로테이션 설정",
+            content: rotationContent,
+          },
+          {
+            id: "overrides",
+            label: "오버라이드",
+            content: overridesContent,
+          },
+        ]}
+      />
 
       {/* ── Override dialog (shared between calendar click and override tab) ── */}
-      <Dialog open={overrideDialogOpen} onOpenChange={setOverrideDialogOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>오버라이드 추가</DialogTitle>
-          </DialogHeader>
-          <Form {...form}>
-            <form
-              onSubmit={form.handleSubmit(onOverrideSubmit)}
-              className="space-y-4"
-            >
-              <FormField
-                control={form.control}
-                name="teamName"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>팀</FormLabel>
-                    <Select
-                      onValueChange={field.onChange}
-                      value={field.value}
-                    >
-                      <FormControl>
-                        <SelectTrigger>
-                          <SelectValue placeholder="팀 선택" />
-                        </SelectTrigger>
-                      </FormControl>
-                      <SelectContent>
-                        {teams.map((t) => (
-                          <SelectItem key={t.id} value={t.name}>
-                            {t.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-
-              <FormField
-                control={form.control}
-                name="date"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>날짜</FormLabel>
-                    <FormControl>
-                      <input
-                        type="date"
-                        className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm transition-colors file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
-                        {...field}
-                        readOnly={!!prefillDate}
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-
-              <FormField
-                control={form.control}
-                name="engineerId"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>담당자</FormLabel>
-                    <Select
-                      onValueChange={field.onChange}
-                      value={field.value}
-                    >
-                      <FormControl>
-                        <SelectTrigger>
-                          <SelectValue placeholder="엔지니어 선택" />
-                        </SelectTrigger>
-                      </FormControl>
-                      <SelectContent>
-                        {engineers
-                          .filter((e) => e.active)
-                          .map((e) => (
-                            <SelectItem key={e.id} value={e.id}>
-                              {e.name}
-                            </SelectItem>
-                          ))}
-                      </SelectContent>
-                    </Select>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-
-              <FormField
-                control={form.control}
-                name="reason"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>사유 (선택)</FormLabel>
-                    <FormControl>
-                      <Textarea
-                        placeholder="오버라이드 사유를 입력하세요"
-                        className="resize-none"
-                        {...field}
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-
-              <DialogFooter>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setOverrideDialogOpen(false)}
+      <Modal
+        visible={overrideDialogOpen}
+        onDismiss={() => setOverrideDialogOpen(false)}
+        header="오버라이드 추가"
+        footer={
+          <Box float="right">
+            <SpaceBetween direction="horizontal" size="xs">
+              <Button
+                variant="link"
+                onClick={() => setOverrideDialogOpen(false)}
+              >
+                취소
+              </Button>
+              <Button variant="primary" onClick={() => handleSubmit(onOverrideSubmit)()}>
+                추가
+              </Button>
+            </SpaceBetween>
+          </Box>
+        }
+      >
+        <form onSubmit={(e) => e.preventDefault()}>
+          <SpaceBetween size="m">
+            {/* Team select */}
+            <Controller
+              control={control}
+              name="teamName"
+              render={({ field }) => (
+                <FormField
+                  label="팀"
+                  errorText={errors.teamName?.message}
                 >
-                  취소
-                </Button>
-                <Button type="submit">추가</Button>
-              </DialogFooter>
-            </form>
-          </Form>
-        </DialogContent>
-      </Dialog>
-    </div>
+                  <Select
+                    placeholder="팀 선택"
+                    options={teamOptions}
+                    selectedOption={
+                      field.value
+                        ? teamOptions.find((o) => o.value === field.value) ??
+                          null
+                        : null
+                    }
+                    onChange={({ detail }) => {
+                      field.onChange(detail.selectedOption.value ?? "");
+                    }}
+                  />
+                </FormField>
+              )}
+            />
+
+            {/* Date picker */}
+            <Controller
+              control={control}
+              name="date"
+              render={({ field }) => (
+                <FormField
+                  label="날짜"
+                  errorText={errors.date?.message}
+                >
+                  <DatePicker
+                    value={field.value ? toCloudscapeDate(field.value) : ""}
+                    onChange={({ detail }) => {
+                      field.onChange(fromCloudscapeDate(detail.value));
+                    }}
+                    placeholder="YYYY/MM/DD"
+                    disabled={!!prefillDate}
+                    openCalendarAriaLabel={(selectedDate) =>
+                      selectedDate
+                        ? `선택된 날짜: ${selectedDate}`
+                        : "날짜 선택"
+                    }
+                  />
+                </FormField>
+              )}
+            />
+
+            {/* Engineer select */}
+            <Controller
+              control={control}
+              name="engineerId"
+              render={({ field }) => (
+                <FormField
+                  label="담당자"
+                  errorText={errors.engineerId?.message}
+                >
+                  <Select
+                    placeholder="엔지니어 선택"
+                    options={engineerOptions}
+                    selectedOption={
+                      field.value
+                        ? engineerOptions.find(
+                            (o) => o.value === field.value
+                          ) ?? null
+                        : null
+                    }
+                    onChange={({ detail }) => {
+                      field.onChange(detail.selectedOption.value ?? "");
+                    }}
+                  />
+                </FormField>
+              )}
+            />
+
+            {/* Reason textarea */}
+            <Controller
+              control={control}
+              name="reason"
+              render={({ field }) => (
+                <FormField
+                  label="사유 (선택)"
+                  errorText={errors.reason?.message}
+                >
+                  <Textarea
+                    value={field.value ?? ""}
+                    onChange={({ detail }) => {
+                      field.onChange(detail.value);
+                    }}
+                    placeholder="오버라이드 사유를 입력하세요"
+                  />
+                </FormField>
+              )}
+            />
+          </SpaceBetween>
+        </form>
+      </Modal>
+    </SpaceBetween>
   );
 }

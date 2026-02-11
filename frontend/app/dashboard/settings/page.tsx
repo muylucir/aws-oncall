@@ -1,34 +1,35 @@
 "use client";
 
 import { useEffect } from "react";
-import { useForm } from "react-hook-form";
+import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { toast } from "sonner";
 
-import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import {
-  Form,
-  FormControl,
-  FormField,
-  FormItem,
-  FormLabel,
-  FormMessage,
-} from "@/components/ui/form";
-import { Input } from "@/components/ui/input";
+import Button from "@cloudscape-design/components/button";
+import Container from "@cloudscape-design/components/container";
+import ContentLayout from "@cloudscape-design/components/content-layout";
+import FormField from "@cloudscape-design/components/form-field";
+import Header from "@cloudscape-design/components/header";
+import Input from "@cloudscape-design/components/input";
+import SpaceBetween from "@cloudscape-design/components/space-between";
+import Form from "@cloudscape-design/components/form";
+import Spinner from "@cloudscape-design/components/spinner";
+import Box from "@cloudscape-design/components/box";
+import TimeInput from "@cloudscape-design/components/time-input";
+
 import { useSettings } from "@/hooks/use-settings";
+import { useFlash } from "@/components/cloudscape/flash-context";
 import { settingsSchema, type SettingsFormValues } from "@/lib/validators";
 
 export default function SettingsPage() {
   const { settings, isLoading, updateSettings } = useSettings();
+  const flash = useFlash();
 
-  const form = useForm<SettingsFormValues>({
+  const {
+    control,
+    handleSubmit,
+    reset,
+    formState: { errors, isSubmitting },
+  } = useForm<SettingsFormValues>({
     resolver: zodResolver(settingsSchema),
     defaultValues: {
       maxRetryCount: 3,
@@ -41,7 +42,7 @@ export default function SettingsPage() {
 
   useEffect(() => {
     if (settings) {
-      form.reset({
+      reset({
         maxRetryCount: settings.maxRetryCount,
         retryDelaySeconds: settings.retryDelaySeconds,
         escalationThreshold: settings.escalationThreshold,
@@ -49,180 +50,189 @@ export default function SettingsPage() {
         quietHoursEnd: settings.quietHoursEnd,
       });
     }
-  }, [settings, form]);
+  }, [settings, reset]);
 
   const onSubmit = async (values: SettingsFormValues) => {
     try {
       await updateSettings(values);
-      toast.success("설정이 저장되었습니다");
+      flash.success("설정이 저장되었습니다");
     } catch {
-      toast.error("설정 저장에 실패했습니다");
+      flash.error("설정 저장에 실패했습니다");
     }
   };
 
   if (isLoading) {
     return (
-      <p className="text-center py-8 text-muted-foreground">로딩 중...</p>
+      <Box textAlign="center" padding="l">
+        <Spinner size="large" />
+      </Box>
     );
   }
 
   return (
-    <div className="max-w-2xl mx-auto space-y-6">
-      <Form {...form}>
-        <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
-          <Card>
-            <CardHeader>
-              <CardTitle>콜 재시도 설정</CardTitle>
-              <CardDescription>
-                알람 발생 시 콜 재시도 횟수 및 간격을 설정합니다
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <FormField
-                control={form.control}
-                name="maxRetryCount"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>최대 재시도 횟수</FormLabel>
-                    <FormControl>
+    <ContentLayout header={<Header variant="h1">시스템 설정</Header>}>
+      <form onSubmit={handleSubmit(onSubmit)}>
+        <Form
+          actions={
+            <Button variant="primary" onClick={() => handleSubmit(onSubmit)()} loading={isSubmitting}>
+              저장
+            </Button>
+          }
+        >
+          <SpaceBetween size="l">
+            <Container
+              header={
+                <Header
+                  variant="h2"
+                  description="알람 발생 시 콜 재시도 횟수 및 간격을 설정합니다"
+                >
+                  콜 재시도 설정
+                </Header>
+              }
+            >
+              <SpaceBetween size="m">
+                <Controller
+                  control={control}
+                  name="maxRetryCount"
+                  render={({ field }) => (
+                    <FormField
+                      label="최대 재시도 횟수"
+                      errorText={errors.maxRetryCount?.message}
+                    >
                       <Input
                         type="number"
-                        min={1}
-                        max={10}
-                        {...field}
-                        onChange={(e) =>
-                          field.onChange(parseInt(e.target.value, 10) || 0)
+                        value={String(field.value ?? "")}
+                        onChange={({ detail }) =>
+                          field.onChange(parseInt(detail.value, 10) || 0)
                         }
+                        onBlur={field.onBlur}
                       />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={form.control}
-                name="retryDelaySeconds"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>재시도 간격 (초)</FormLabel>
-                    <FormControl>
+                    </FormField>
+                  )}
+                />
+                <Controller
+                  control={control}
+                  name="retryDelaySeconds"
+                  render={({ field }) => (
+                    <FormField
+                      label="재시도 간격 (초)"
+                      errorText={errors.retryDelaySeconds?.message}
+                    >
                       <Input
                         type="number"
-                        min={10}
-                        max={300}
-                        {...field}
-                        onChange={(e) =>
-                          field.onChange(parseInt(e.target.value, 10) || 0)
+                        value={String(field.value ?? "")}
+                        onChange={({ detail }) =>
+                          field.onChange(parseInt(detail.value, 10) || 0)
                         }
+                        onBlur={field.onBlur}
                       />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={form.control}
-                name="escalationThreshold"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>에스컬레이션 기준 (회)</FormLabel>
-                    <FormControl>
+                    </FormField>
+                  )}
+                />
+                <Controller
+                  control={control}
+                  name="escalationThreshold"
+                  render={({ field }) => (
+                    <FormField
+                      label="에스컬레이션 기준 (회)"
+                      errorText={errors.escalationThreshold?.message}
+                    >
                       <Input
                         type="number"
-                        min={1}
-                        max={10}
-                        {...field}
-                        onChange={(e) =>
-                          field.onChange(parseInt(e.target.value, 10) || 0)
+                        value={String(field.value ?? "")}
+                        onChange={({ detail }) =>
+                          field.onChange(parseInt(detail.value, 10) || 0)
                         }
+                        onBlur={field.onBlur}
                       />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader>
-              <CardTitle>Amazon Connect 정보</CardTitle>
-              <CardDescription>
-                현재 연결된 Amazon Connect 인스턴스 정보입니다 (읽기 전용)
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="space-y-2">
-                <label className="text-sm font-medium">Instance ID</label>
-                <Input
-                  value={settings?.connectInstanceId ?? ""}
-                  readOnly
-                  className="bg-muted"
+                    </FormField>
+                  )}
                 />
-              </div>
-              <div className="space-y-2">
-                <label className="text-sm font-medium">Contact Flow ID</label>
-                <Input
-                  value={settings?.contactFlowId ?? ""}
-                  readOnly
-                  className="bg-muted"
-                />
-              </div>
-              <div className="space-y-2">
-                <label className="text-sm font-medium">
-                  발신 전화번호
-                </label>
-                <Input
-                  value={settings?.sourcePhoneNumber ?? ""}
-                  readOnly
-                  className="bg-muted"
-                />
-              </div>
-            </CardContent>
-          </Card>
+              </SpaceBetween>
+            </Container>
 
-          <Card>
-            <CardHeader>
-              <CardTitle>알림 기본값</CardTitle>
-              <CardDescription>
-                Quiet Hours 동안에는 알림이 지연됩니다
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <FormField
-                control={form.control}
-                name="quietHoursStart"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Quiet Hours 시작</FormLabel>
-                    <FormControl>
-                      <Input type="time" {...field} value={field.value ?? ""} />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={form.control}
-                name="quietHoursEnd"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Quiet Hours 종료</FormLabel>
-                    <FormControl>
-                      <Input type="time" {...field} value={field.value ?? ""} />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-            </CardContent>
-          </Card>
+            <Container
+              header={
+                <Header
+                  variant="h2"
+                  description="현재 연결된 Amazon Connect 인스턴스 정보입니다 (읽기 전용)"
+                >
+                  Amazon Connect 정보
+                </Header>
+              }
+            >
+              <SpaceBetween size="m">
+                <FormField label="Instance ID">
+                  <Input
+                    value={settings?.connectInstanceId ?? ""}
+                    readOnly
+                  />
+                </FormField>
+                <FormField label="Contact Flow ID">
+                  <Input
+                    value={settings?.contactFlowId ?? ""}
+                    readOnly
+                  />
+                </FormField>
+                <FormField label="발신 전화번호">
+                  <Input
+                    value={settings?.sourcePhoneNumber ?? ""}
+                    readOnly
+                  />
+                </FormField>
+              </SpaceBetween>
+            </Container>
 
-          <Button type="submit" className="w-full">
-            저장
-          </Button>
-        </form>
-      </Form>
-    </div>
+            <Container
+              header={
+                <Header
+                  variant="h2"
+                  description="Quiet Hours 동안에는 알림이 지연됩니다"
+                >
+                  알림 기본값
+                </Header>
+              }
+            >
+              <SpaceBetween size="m">
+                <Controller
+                  control={control}
+                  name="quietHoursStart"
+                  render={({ field }) => (
+                    <FormField
+                      label="Quiet Hours 시작"
+                      errorText={errors.quietHoursStart?.message}
+                    >
+                      <TimeInput
+                        format="hh:mm"
+                        value={field.value ?? ""}
+                        onChange={({ detail }) => field.onChange(detail.value)}
+                        onBlur={field.onBlur}
+                      />
+                    </FormField>
+                  )}
+                />
+                <Controller
+                  control={control}
+                  name="quietHoursEnd"
+                  render={({ field }) => (
+                    <FormField
+                      label="Quiet Hours 종료"
+                      errorText={errors.quietHoursEnd?.message}
+                    >
+                      <TimeInput
+                        format="hh:mm"
+                        value={field.value ?? ""}
+                        onChange={({ detail }) => field.onChange(detail.value)}
+                        onBlur={field.onBlur}
+                      />
+                    </FormField>
+                  )}
+                />
+              </SpaceBetween>
+            </Container>
+          </SpaceBetween>
+        </Form>
+      </form>
+    </ContentLayout>
   );
 }
