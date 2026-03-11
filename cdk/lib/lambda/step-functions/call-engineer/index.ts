@@ -17,7 +17,12 @@ const CONTACT_FLOW_ID = process.env.CONTACT_FLOW_ID!;
 const SOURCE_PHONE_NUMBER = process.env.SOURCE_PHONE_NUMBER!;
 const CALL_LOGS_TABLE_NAME = process.env.CALL_LOGS_TABLE_NAME!;
 
-export const handler = async (state: WorkflowState): Promise<WorkflowState> => {
+interface CallEngineerEvent extends WorkflowState {
+  taskToken: string;
+}
+
+export const handler = async (event: CallEngineerEvent): Promise<void> => {
+  const { taskToken, ...state } = event;
   const engineer = state.engineer!;
   const callLog = state.callLog!;
   const attemptNumber = (state.retryState?.retryCount ?? 0) + 1;
@@ -25,54 +30,37 @@ export const handler = async (state: WorkflowState): Promise<WorkflowState> => {
 
   console.log(`Call attempt ${attemptNumber} to ${engineer.engineerName}`);
 
-  let contactId = '';
-  let acknowledged = false;
-  let errorMessage = '';
-
-  // Only catch the Connect API call — DynamoDB writes must not trigger a duplicate append
-  try {
-    const response = await connectClient.send(
-      new StartOutboundVoiceContactCommand({
-        InstanceId: CONNECT_INSTANCE_ID,
-        ContactFlowId: CONTACT_FLOW_ID,
-        DestinationPhoneNumber: engineer.phoneNumber,
-        SourcePhoneNumber: SOURCE_PHONE_NUMBER,
-        Attributes: {
-          alertTitle: state.alert.alertName,
-          monitorName: state.alert.alertName,
-          alertStatus: state.alert.alertStatus,
-          alertSource: state.alert.alertSource,
-        },
-      }),
-    );
-    contactId = response.ContactId ?? '';
-    acknowledged = true;
-  } catch (err) {
-    errorMessage = err instanceof Error ? err.message : String(err);
-    console.error(`Call attempt ${attemptNumber} failed:`, errorMessage, err);
-  }
+  // Connect API failure → throw → SF catches as task failure
+  const response = await connectClient.send(
+    new StartOutboundVoiceContactCommand({
+      InstanceId: CONNECT_INSTANCE_ID,
+      ContactFlowId: CONTACT_FLOW_ID,
+      DestinationPhoneNumber: engineer.phoneNumber,
+      SourcePhoneNumber: SOURCE_PHONE_NUMBER,
+      Attributes: {
+        alertTitle: state.alert.alertName,
+        monitorName: state.alert.alertName,
+        alertStatus: state.alert.alertStatus,
+        alertSource: state.alert.alertSource,
+        taskToken,
+      },
+    }),
+  );
+  const contactId = response.ContactId ?? '';
 
   const callAttempt: CallAttempt = {
     engineerName: engineer.engineerName,
     phoneNumber: engineer.phoneNumber,
     attempt: attemptNumber,
-    status: acknowledged ? 'acknowledged' : 'failed',
+    status: 'initiated',
     connectContactId: contactId,
     calledAt,
     duration: 0,
-    ...(errorMessage ? { errorMessage } : {}),
   };
 
   await appendCallAttempt(callLog.pk, callLog.sk, callAttempt);
-  if (acknowledged) {
-    await updateCallLogStatus(callLog.pk, callLog.sk, 'acknowledged');
-  }
 
-  return {
-    ...state,
-    callResult: { acknowledged, contactId },
-    ...(errorMessage ? { error: errorMessage } : {}),
-  };
+  // Normal return — SF stays in WAIT_FOR_TASK_TOKEN until callback or heartbeat timeout
 };
 
 async function appendCallAttempt(
@@ -88,27 +76,6 @@ async function appendCallAttempt(
       ExpressionAttributeValues: {
         ':attempt': [attempt],
         ':one': 1,
-      },
-    }),
-  );
-}
-
-async function updateCallLogStatus(
-  pk: string,
-  sk: string,
-  status: string,
-): Promise<void> {
-  const timestamp = new Date().toISOString();
-  await ddbClient.send(
-    new UpdateCommand({
-      TableName: CALL_LOGS_TABLE_NAME,
-      Key: { PK: pk, SK: sk },
-      UpdateExpression: 'SET #s = :status, GSI2PK = :gsi2pk, updatedAt = :ts',
-      ExpressionAttributeNames: { '#s': 'status' },
-      ExpressionAttributeValues: {
-        ':status': status,
-        ':gsi2pk': `STATUS#${status}`,
-        ':ts': timestamp,
       },
     }),
   );

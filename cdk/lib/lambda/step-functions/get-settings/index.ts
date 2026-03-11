@@ -9,6 +9,7 @@ const DEFAULT_SETTINGS: SystemSettings = {
   maxRetryCount: 3,
   retryDelaySeconds: 30,
   escalationThreshold: 3,
+  dedupCooldownMinutes: 15,
 };
 
 export const handler = async (state: WorkflowState): Promise<WorkflowState> => {
@@ -27,6 +28,7 @@ export const handler = async (state: WorkflowState): Promise<WorkflowState> => {
         maxRetryCount: result.Item.maxRetryCount ?? DEFAULT_SETTINGS.maxRetryCount,
         retryDelaySeconds: result.Item.retryDelaySeconds ?? DEFAULT_SETTINGS.retryDelaySeconds,
         escalationThreshold: result.Item.escalationThreshold ?? DEFAULT_SETTINGS.escalationThreshold,
+        dedupCooldownMinutes: result.Item.dedupCooldownMinutes ?? DEFAULT_SETTINGS.dedupCooldownMinutes,
       };
     } else {
       settings = DEFAULT_SETTINGS;

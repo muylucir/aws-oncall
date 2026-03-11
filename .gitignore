@@ -28,3 +28,8 @@ Thumbs.db
 
 # Debug
 npm-debug.log*
+
+.claude/
+.mcp.json
+amplify-iam-policy.json 
+amplify.yml

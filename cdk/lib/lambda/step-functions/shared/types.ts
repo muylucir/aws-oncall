@@ -26,6 +26,7 @@ export interface SystemSettings {
   maxRetryCount: number;
   retryDelaySeconds: number;
   escalationThreshold: number;
+  dedupCooldownMinutes: number;
 }
 
 export interface OncallEngineer {
@@ -39,6 +40,7 @@ export interface WorkflowState {
   alert: NormalizedAlert;
   isTest?: boolean;
   settings?: SystemSettings;
+  deduplicated?: boolean;
   callLog?: { pk: string; sk: string };
   engineer?: OncallEngineer | null;
   retryState?: { retryCount: number };

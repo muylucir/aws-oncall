@@ -53,6 +53,10 @@ export const settingsSchema = z.object({
     .number()
     .min(1, "최소 1회 이상이어야 합니다")
     .max(10, "최대 10회까지 설정 가능합니다"),
+  dedupCooldownMinutes: z
+    .number()
+    .min(0, "0 이상이어야 합니다 (0이면 비활성화)")
+    .max(1440, "최대 1440분(24시간)까지 설정 가능합니다"),
   quietHoursStart: z.string().optional(),
   quietHoursEnd: z.string().optional(),
 });

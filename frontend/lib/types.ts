@@ -56,6 +56,7 @@ export interface SystemSettings {
   maxRetryCount: number;
   retryDelaySeconds: number;
   escalationThreshold: number;
+  dedupCooldownMinutes: number;
   quietHoursStart: string;
   quietHoursEnd: string;
   connectInstanceId: string;

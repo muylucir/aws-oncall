@@ -1,7 +1,7 @@
 import * as cdk from 'aws-cdk-lib';
 import * as dynamodb from 'aws-cdk-lib/aws-dynamodb';
 import * as sqs from 'aws-cdk-lib/aws-sqs';
-import * as sns from 'aws-cdk-lib/aws-sns';
+
 import * as lambda from 'aws-cdk-lib/aws-lambda';
 import * as lambdaNodejs from 'aws-cdk-lib/aws-lambda-nodejs';
 import * as events from 'aws-cdk-lib/aws-events';
@@ -12,6 +12,8 @@ import * as sfn from 'aws-cdk-lib/aws-stepfunctions';
 import * as tasks from 'aws-cdk-lib/aws-stepfunctions-tasks';
 import * as logs from 'aws-cdk-lib/aws-logs';
 import * as pipes from 'aws-cdk-lib/aws-pipes';
+import * as apigateway from 'aws-cdk-lib/aws-apigateway';
+import * as connect from 'aws-cdk-lib/aws-connect';
 import * as cr from 'aws-cdk-lib/custom-resources';
 import * as path from 'path';
 import { Construct } from 'constructs';
@@ -19,14 +21,11 @@ import { Construct } from 'constructs';
 interface AlertingStackProps extends cdk.StackProps {
   /** Connect Instance ID — CDK context 'connectInstanceId' 로도 설정 가능 */
   connectInstanceId?: string;
-  /** Contact Flow ID — CDK context 'contactFlowId' 로도 설정 가능 */
-  contactFlowId?: string;
   /** 발신 전화번호 — CDK context 'sourcePhoneNumber' 로도 설정 가능 */
   sourcePhoneNumber?: string;
   datadogPartnerEventBusName?: string;
   enableCloudWatchSource?: boolean;
   enableWebhookIngestion?: boolean;
-  webhookSecret?: string;
 }
 
 export class AlertingStack extends cdk.Stack {
@@ -38,10 +37,6 @@ export class AlertingStack extends cdk.Stack {
       props.connectInstanceId
       ?? this.node.tryGetContext('connectInstanceId')
       ?? 'PLACEHOLDER_INSTANCE_ID';
-    const contactFlowId =
-      props.contactFlowId
-      ?? this.node.tryGetContext('contactFlowId')
-      ?? 'PLACEHOLDER_FLOW_ID';
     const sourcePhoneNumber =
       props.sourcePhoneNumber
       ?? this.node.tryGetContext('sourcePhoneNumber')
@@ -52,9 +47,11 @@ export class AlertingStack extends cdk.Stack {
         '\n⚠️  Connect 설정이 placeholder 입니다. 전화 발신이 동작하지 않습니다.\n'
         + '   배포 후 Connect 콘솔에서 설정을 완료하고 다시 배포하세요:\n'
         + '   npx cdk deploy OncallAlertingStack \\\n'
-        + '     -c connectInstanceId=<ID> -c contactFlowId=<ID> -c sourcePhoneNumber=<NUMBER>\n',
+        + '     -c connectInstanceId=<ID> -c sourcePhoneNumber=<NUMBER>\n',
       );
     }
+
+    const connectInstanceArn = `arn:aws:connect:${this.region}:${this.account}:instance/${connectInstanceId}`;
 
     // ─── DynamoDB Tables ───────────────────────────────────────────
 
@@ -110,12 +107,6 @@ export class AlertingStack extends cdk.Stack {
         queue: dlq,
         maxReceiveCount: 3,
       },
-    });
-
-    // ─── SNS ───────────────────────────────────────────────────────
-
-    const smsTopic = new sns.Topic(this, 'SmsBackupTopic', {
-      topicName: 'oncall-sms-backup',
     });
 
     // ─── EventBridge Rules ──────────────────────────────────────────
@@ -179,7 +170,7 @@ export class AlertingStack extends cdk.Stack {
         targets: [new targets.SqsQueue(alertQueue)],
       });
 
-      // Webhook ingestion Lambda with Function URL
+      // Webhook ingestion Lambda
       const webhookFn = new lambdaNodejs.NodejsFunction(this, 'WebhookIngestionFunction', {
         functionName: 'oncall-webhook-ingestion',
         entry: path.join(__dirname, '../lambda/webhook-ingestion/index.ts'),
@@ -189,17 +180,55 @@ export class AlertingStack extends cdk.Stack {
         memorySize: 128,
         environment: {
           EVENT_BUS_NAME: alertBus.eventBusName,
-          WEBHOOK_SECRET: props.webhookSecret ?? '',
         },
         bundling: defaultBundling,
       });
       alertBus.grantPutEventsTo(webhookFn);
-      const fnUrl = webhookFn.addFunctionUrl({
-        authType: lambda.FunctionUrlAuthType.NONE,
+
+      // API Gateway REST API with API Key authentication
+      const webhookApi = new apigateway.RestApi(this, 'WebhookApi', {
+        restApiName: 'oncall-webhook-api',
+        description: 'Webhook ingestion endpoint for oncall alerts',
+        deployOptions: {
+          stageName: 'prod',
+          throttlingBurstLimit: 10,
+          throttlingRateLimit: 5,
+        },
+        defaultMethodOptions: {
+          apiKeyRequired: true,
+        },
       });
+
+      const webhookResource = webhookApi.root.addResource('webhook');
+      webhookResource.addMethod('POST', new apigateway.LambdaIntegration(webhookFn, {
+        proxy: true,
+      }));
+
+      const apiKey = webhookApi.addApiKey('WebhookApiKey', {
+        apiKeyName: 'oncall-webhook-api-key',
+      });
+
+      const usagePlan = webhookApi.addUsagePlan('WebhookUsagePlan', {
+        name: 'oncall-webhook-usage-plan',
+        throttle: {
+          burstLimit: 10,
+          rateLimit: 5,
+        },
+        quota: {
+          limit: 10_000,
+          period: apigateway.Period.DAY,
+        },
+      });
+      usagePlan.addApiKey(apiKey);
+      usagePlan.addApiStage({ stage: webhookApi.deploymentStage });
+
       new cdk.CfnOutput(this, 'WebhookIngestionUrl', {
-        value: fnUrl.url,
+        value: webhookApi.urlForPath('/webhook'),
         description: 'Webhook ingestion endpoint URL',
+      });
+      new cdk.CfnOutput(this, 'WebhookApiKeyId', {
+        value: apiKey.keyId,
+        description: 'API Key ID (retrieve value with: aws apigateway get-api-key --api-key <ID> --include-value)',
       });
     }
 
@@ -250,6 +279,20 @@ export class AlertingStack extends cdk.Stack {
     });
     scheduleTable.grantReadData(getSettingsFn);
 
+    const checkDedupFn = new lambdaNodejs.NodejsFunction(this, 'CheckDedupFunction', {
+      functionName: 'oncall-check-dedup',
+      entry: path.join(sfnLambdaDir, 'check-dedup/index.ts'),
+      handler: 'handler',
+      runtime: lambda.Runtime.NODEJS_20_X,
+      timeout: cdk.Duration.seconds(10),
+      memorySize: 128,
+      environment: {
+        CALL_LOGS_TABLE_NAME: callLogsTable.tableName,
+      },
+      bundling: defaultBundling,
+    });
+    callLogsTable.grantReadData(checkDedupFn);
+
     const createCallLogFn = new lambdaNodejs.NodejsFunction(this, 'CreateCallLogFunction', {
       functionName: 'oncall-create-call-log',
       entry: path.join(sfnLambdaDir, 'create-call-log/index.ts'),
@@ -287,7 +330,6 @@ export class AlertingStack extends cdk.Stack {
       memorySize: 256,
       environment: {
         CONNECT_INSTANCE_ID: connectInstanceId,
-        CONTACT_FLOW_ID: contactFlowId,
         SOURCE_PHONE_NUMBER: sourcePhoneNumber,
         CALL_LOGS_TABLE_NAME: callLogsTable.tableName,
       },
@@ -315,6 +357,177 @@ export class AlertingStack extends cdk.Stack {
     });
     callLogsTable.grantReadWriteData(updateCallStatusFn);
 
+    const callResponseFn = new lambdaNodejs.NodejsFunction(this, 'CallResponseFunction', {
+      functionName: 'oncall-call-response',
+      entry: path.join(sfnLambdaDir, 'call-response/index.ts'),
+      handler: 'handler',
+      runtime: lambda.Runtime.NODEJS_20_X,
+      timeout: cdk.Duration.seconds(10),
+      memorySize: 128,
+      bundling: defaultBundling,
+    });
+
+    // ─── Amazon Connect Contact Flow ──────────────────────────────
+
+    const callResponseArn = callResponseFn.functionArn;
+
+    const contactFlowContent = {
+      Version: '2019-10-30',
+      StartAction: 'set-voice',
+      Metadata: {
+        entryPointPosition: { x: 0, y: 0 },
+        ActionMetadata: {
+          'set-voice': { position: { x: 100, y: 0 } },
+          'play-alert': { position: { x: 300, y: 0 } },
+          'get-input': { position: { x: 500, y: 0 }, conditionMetadata: [{ id: 'c1', value: '1' }, { id: 'c2', value: '2' }] },
+          'ack-confirmed': { position: { x: 700, y: -100 } },
+          'escalate-message': { position: { x: 700, y: 100 } },
+          'repeat-message': { position: { x: 500, y: 200 } },
+          'get-input-retry': { position: { x: 700, y: 200 }, conditionMetadata: [{ id: 'c3', value: '1' }] },
+          'invoke-callback-ack': { position: { x: 900, y: -100 } },
+          'invoke-callback-escalate': { position: { x: 900, y: 100 } },
+          'invoke-callback-no-response': { position: { x: 900, y: 200 } },
+          'disconnect': { position: { x: 1100, y: 0 } },
+        },
+      },
+      Actions: [
+        {
+          Identifier: 'set-voice',
+          Type: 'UpdateContactTextToSpeechVoice',
+          Parameters: { TextToSpeechEngine: 'Neural', TextToSpeechStyle: 'None', TextToSpeechVoice: 'Seoyeon' },
+          Transitions: {
+            NextAction: 'play-alert',
+            Errors: [{ NextAction: 'disconnect', ErrorType: 'NoMatchingError' }],
+          },
+        },
+        {
+          Identifier: 'play-alert',
+          Type: 'MessageParticipant',
+          Parameters: {
+            Text: '긴급 알림입니다. $.Attributes.alertTitle. 모니터: $.Attributes.monitorName. 상태: $.Attributes.alertStatus. 확인하시려면 1번, 에스컬레이션은 2번을 눌러주세요.',
+          },
+          Transitions: { NextAction: 'get-input' },
+        },
+        {
+          Identifier: 'get-input',
+          Type: 'GetParticipantInput',
+          Parameters: { Text: '1번을 눌러 확인, 2번을 눌러 에스컬레이션.', StoreInput: 'False', InputTimeLimitSeconds: '10' },
+          Transitions: {
+            NextAction: 'repeat-message',
+            Conditions: [
+              { NextAction: 'ack-confirmed', Condition: { Operator: 'Equals', Operands: ['1'] } },
+              { NextAction: 'escalate-message', Condition: { Operator: 'Equals', Operands: ['2'] } },
+            ],
+            Errors: [
+              { NextAction: 'repeat-message', ErrorType: 'InputTimeLimitExceeded' },
+              { NextAction: 'repeat-message', ErrorType: 'NoMatchingCondition' },
+              { NextAction: 'disconnect', ErrorType: 'NoMatchingError' },
+            ],
+          },
+        },
+        {
+          Identifier: 'ack-confirmed',
+          Type: 'MessageParticipant',
+          Parameters: { Text: '알림이 확인되었습니다. 감사합니다.' },
+          Transitions: { NextAction: 'invoke-callback-ack' },
+        },
+        {
+          Identifier: 'escalate-message',
+          Type: 'MessageParticipant',
+          Parameters: { Text: '에스컬레이션이 요청되었습니다.' },
+          Transitions: { NextAction: 'invoke-callback-escalate' },
+        },
+        {
+          Identifier: 'repeat-message',
+          Type: 'MessageParticipant',
+          Parameters: { Text: '응답이 없습니다. 다시 안내합니다. $.Attributes.alertTitle. 1번을 눌러 확인하세요.' },
+          Transitions: { NextAction: 'get-input-retry' },
+        },
+        {
+          Identifier: 'get-input-retry',
+          Type: 'GetParticipantInput',
+          Parameters: { Text: '1번을 눌러 확인하세요.', StoreInput: 'False', InputTimeLimitSeconds: '10' },
+          Transitions: {
+            NextAction: 'invoke-callback-no-response',
+            Conditions: [
+              { NextAction: 'ack-confirmed', Condition: { Operator: 'Equals', Operands: ['1'] } },
+            ],
+            Errors: [
+              { NextAction: 'invoke-callback-no-response', ErrorType: 'InputTimeLimitExceeded' },
+              { NextAction: 'invoke-callback-no-response', ErrorType: 'NoMatchingCondition' },
+              { NextAction: 'disconnect', ErrorType: 'NoMatchingError' },
+            ],
+          },
+        },
+        {
+          Identifier: 'invoke-callback-ack',
+          Type: 'InvokeLambdaFunction',
+          Parameters: {
+            LambdaFunctionARN: callResponseArn,
+            InvocationTimeLimitSeconds: '8',
+            LambdaInvocationAttributes: { callResult: 'acknowledged' },
+          },
+          Transitions: {
+            NextAction: 'disconnect',
+            Errors: [{ NextAction: 'disconnect', ErrorType: 'NoMatchingError' }],
+          },
+        },
+        {
+          Identifier: 'invoke-callback-escalate',
+          Type: 'InvokeLambdaFunction',
+          Parameters: {
+            LambdaFunctionARN: callResponseArn,
+            InvocationTimeLimitSeconds: '8',
+            LambdaInvocationAttributes: { callResult: 'escalated' },
+          },
+          Transitions: {
+            NextAction: 'disconnect',
+            Errors: [{ NextAction: 'disconnect', ErrorType: 'NoMatchingError' }],
+          },
+        },
+        {
+          Identifier: 'invoke-callback-no-response',
+          Type: 'InvokeLambdaFunction',
+          Parameters: {
+            LambdaFunctionARN: callResponseArn,
+            InvocationTimeLimitSeconds: '8',
+            LambdaInvocationAttributes: { callResult: 'no_response' },
+          },
+          Transitions: {
+            NextAction: 'disconnect',
+            Errors: [{ NextAction: 'disconnect', ErrorType: 'NoMatchingError' }],
+          },
+        },
+        { Identifier: 'disconnect', Type: 'DisconnectParticipant', Parameters: {}, Transitions: {} },
+      ],
+    };
+
+    // Lambda must be associated with Connect instance before it can be used in a Contact Flow
+    const lambdaAssociation = new connect.CfnIntegrationAssociation(this, 'CallResponseLambdaAssociation', {
+      instanceId: connectInstanceArn,
+      integrationType: 'LAMBDA_FUNCTION',
+      integrationArn: callResponseFn.functionArn,
+    });
+
+    const contactFlow = new connect.CfnContactFlow(this, 'OutboundAlertFlow', {
+      instanceArn: connectInstanceArn,
+      name: 'oncall-outbound-alert',
+      type: 'CONTACT_FLOW',
+      content: JSON.stringify(contactFlowContent),
+    });
+    contactFlow.addDependency(lambdaAssociation);
+
+    // Connect instance must allow invoking the call-response Lambda
+    callResponseFn.addPermission('ConnectInvoke', {
+      principal: new iam.ServicePrincipal('connect.amazonaws.com'),
+      sourceArn: connectInstanceArn,
+      action: 'lambda:InvokeFunction',
+    });
+
+    // Extract contactFlowId from ARN: .../contact-flow/<id>
+    const contactFlowId = cdk.Fn.select(3, cdk.Fn.split('/', contactFlow.attrContactFlowArn));
+    callEngineerFn.addEnvironment('CONTACT_FLOW_ID', contactFlowId);
+
     // ─── Step Functions State Machine Definition ───────────────────
 
     // Task states
@@ -325,6 +538,11 @@ export class AlertingStack extends cdk.Stack {
 
     const getSettings = new tasks.LambdaInvoke(this, 'GetSystemSettings', {
       lambdaFunction: getSettingsFn,
+      outputPath: '$.Payload',
+    });
+
+    const checkDedup = new tasks.LambdaInvoke(this, 'CheckDedup', {
+      lambdaFunction: checkDedupFn,
       outputPath: '$.Payload',
     });
 
@@ -340,7 +558,17 @@ export class AlertingStack extends cdk.Stack {
 
     const callEngineer = new tasks.LambdaInvoke(this, 'CallEngineer', {
       lambdaFunction: callEngineerFn,
-      outputPath: '$.Payload',
+      integrationPattern: sfn.IntegrationPattern.WAIT_FOR_TASK_TOKEN,
+      payload: sfn.TaskInput.fromObject({
+        'taskToken': sfn.JsonPath.taskToken,
+        'alert.$': '$.alert',
+        'settings.$': '$.settings',
+        'callLog.$': '$.callLog',
+        'engineer.$': '$.engineer',
+        'retryState.$': '$.retryState',
+      }),
+      resultPath: '$.callResult',
+      heartbeatTimeout: sfn.Timeout.duration(cdk.Duration.seconds(90)),
     });
 
     // Update status (no engineer found)
@@ -352,6 +580,7 @@ export class AlertingStack extends cdk.Stack {
         'settings.$': '$.settings',
         'callLog.$': '$.callLog',
         'engineer.$': '$.engineer',
+        'isTest.$': '$.isTest',
         updateStatus: 'unresolved',
       }),
     });
@@ -367,27 +596,9 @@ export class AlertingStack extends cdk.Stack {
         'engineer.$': '$.engineer',
         'retryState.$': '$.retryState',
         'callResult.$': '$.callResult',
+        'isTest.$': '$.isTest',
         updateStatus: 'unresolved',
       }),
-    });
-
-    // SMS notifications via SNS SDK integration
-    const sendSmsNoEngineer = new tasks.SnsPublish(this, 'SendSmsNoEngineer', {
-      topic: smsTopic,
-      subject: sfn.JsonPath.format('[Oncall Alert] {}', sfn.JsonPath.stringAt('$.alert.alertName')),
-      message: sfn.TaskInput.fromJsonPathAt(
-        "States.Format('긴급 알림: {}\n팀: {}\n담당자 없음 - SMS 백업 알림입니다.', $.alert.alertName, $.alert.teamName)",
-      ),
-      resultPath: sfn.JsonPath.DISCARD,
-    });
-
-    const sendSmsFailed = new tasks.SnsPublish(this, 'SendSmsFailed', {
-      topic: smsTopic,
-      subject: sfn.JsonPath.format('[Oncall Alert] {}', sfn.JsonPath.stringAt('$.alert.alertName')),
-      message: sfn.TaskInput.fromJsonPathAt(
-        "States.Format('긴급 알림: {}\n팀: {}\n전화 연결 실패 - SMS 백업 알림입니다.', $.alert.alertName, $.alert.teamName)",
-      ),
-      resultPath: sfn.JsonPath.DISCARD,
     });
 
     // Pass states
@@ -415,12 +626,36 @@ export class AlertingStack extends cdk.Stack {
       time: sfn.WaitTime.secondsPath('$.settings.retryDelaySeconds'),
     });
 
+    // Update status (acknowledged)
+    const updateStatusAcknowledged = new tasks.LambdaInvoke(this, 'UpdateStatusAcknowledged', {
+      lambdaFunction: updateCallStatusFn,
+      outputPath: '$.Payload',
+      payload: sfn.TaskInput.fromObject({
+        'alert.$': '$.alert',
+        'settings.$': '$.settings',
+        'callLog.$': '$.callLog',
+        'engineer.$': '$.engineer',
+        'callResult.$': '$.callResult',
+        'retryState.$': '$.retryState',
+        'isTest.$': '$.isTest',
+        updateStatus: 'acknowledged',
+      }),
+    });
+
     // Terminal states
     const successEnd = new sfn.Succeed(this, 'CallAcknowledgedEnd');
     const noEngineerEnd = new sfn.Succeed(this, 'NoEngineerEnd');
     const retriesExhaustedEnd = new sfn.Succeed(this, 'RetriesExhaustedEnd');
+    const dedupEnd = new sfn.Succeed(this, 'DedupEnd');
 
     // Choice states
+    const checkDedupResult = new sfn.Choice(this, 'IsDeduplicated?')
+      .when(
+        sfn.Condition.booleanEquals('$.deduplicated', true),
+        dedupEnd,
+      )
+      .otherwise(createCallLog);
+
     const checkEngineer = new sfn.Choice(this, 'EngineerFound?')
       .when(
         sfn.Condition.or(
@@ -428,7 +663,6 @@ export class AlertingStack extends cdk.Stack {
           sfn.Condition.isNull('$.engineer'),
         ),
         updateStatusNoEngineer
-          .next(sendSmsNoEngineer)
           .next(noEngineerEnd),
       )
       .otherwise(
@@ -438,7 +672,7 @@ export class AlertingStack extends cdk.Stack {
     const checkCallResult = new sfn.Choice(this, 'CallAcknowledged?')
       .when(
         sfn.Condition.booleanEquals('$.callResult.acknowledged', true),
-        successEnd,
+        updateStatusAcknowledged.next(successEnd),
       )
       .otherwise(incrementRetry);
 
@@ -449,20 +683,33 @@ export class AlertingStack extends cdk.Stack {
       )
       .otherwise(
         updateStatusFailed
-          .next(sendSmsFailed)
           .next(retriesExhaustedEnd),
       );
 
+    // Heartbeat timeout or Lambda error → treat as not acknowledged
+    const callNotAcknowledged = new sfn.Pass(this, 'CallNotAcknowledged', {
+      result: sfn.Result.fromObject({ acknowledged: false }),
+      resultPath: '$.callResult',
+    });
+
+    callEngineer.addCatch(callNotAcknowledged, {
+      errors: ['States.ALL'],
+      resultPath: '$.callError',
+    });
+
     // Chain: callEngineer → checkCallResult → (incrementRetry → checkRetries)
     callEngineer.next(checkCallResult);
+    callNotAcknowledged.next(checkCallResult);
     incrementRetry.next(checkRetries);
+
+    // Chain: createCallLog → getEngineer → checkEngineer (non-dedup path)
+    createCallLog.next(getEngineer).next(checkEngineer);
 
     // Main chain
     const definition = parseEvent
       .next(getSettings)
-      .next(createCallLog)
-      .next(getEngineer)
-      .next(checkEngineer);
+      .next(checkDedup)
+      .next(checkDedupResult);
 
     // Log group for Step Functions
     const sfnLogGroup = new logs.LogGroup(this, 'SfnLogGroup', {
@@ -484,6 +731,18 @@ export class AlertingStack extends cdk.Stack {
         includeExecutionData: true,
       },
     });
+
+    // call-response Lambda: grant SendTaskSuccess/Failure
+    // ARN constructed manually to avoid circular dependency:
+    // CallResponseFn → StateMachine → CallEngineerFn → ContactFlow → CallResponseFn
+    callResponseFn.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ['states:SendTaskSuccess', 'states:SendTaskFailure'],
+        resources: [
+          `arn:aws:states:${this.region}:${this.account}:stateMachine:oncall-alert-workflow`,
+        ],
+      }),
+    );
 
     // ─── EventBridge Pipe (SQS → Step Functions) ───────────────────
 
@@ -533,23 +792,37 @@ export class AlertingStack extends cdk.Stack {
     new cr.AwsCustomResource(this, 'SeedSystemSettings', {
       onCreate: {
         service: 'DynamoDB',
-        action: 'putItem',
+        action: 'updateItem',
         parameters: {
           TableName: scheduleTable.tableName,
-          Item: {
+          Key: {
             PK: { S: 'CONFIG' },
             SK: { S: 'SYSTEM_SETTINGS' },
-            maxRetryCount: { N: '3' },
-            retryDelaySeconds: { N: '60' },
-            escalationThreshold: { N: '2' },
-            quietHoursStart: { S: '22:00' },
-            quietHoursEnd: { S: '08:00' },
-            connectInstanceId: { S: connectInstanceId },
-            contactFlowId: { S: contactFlowId },
-            sourcePhoneNumber: { S: sourcePhoneNumber },
-            updatedAt: { S: new Date().toISOString() },
           },
-          ConditionExpression: 'attribute_not_exists(PK)',
+          UpdateExpression: [
+            'SET maxRetryCount = if_not_exists(maxRetryCount, :mrc)',
+            'retryDelaySeconds = if_not_exists(retryDelaySeconds, :rds)',
+            'escalationThreshold = if_not_exists(escalationThreshold, :et)',
+            'dedupCooldownMinutes = if_not_exists(dedupCooldownMinutes, :dcm)',
+            'quietHoursStart = if_not_exists(quietHoursStart, :qhs)',
+            'quietHoursEnd = if_not_exists(quietHoursEnd, :qhe)',
+            'connectInstanceId = :cid',
+            'contactFlowId = :fid',
+            'sourcePhoneNumber = :phone',
+            'updatedAt = :ua',
+          ].join(', '),
+          ExpressionAttributeValues: {
+            ':mrc': { N: '3' },
+            ':rds': { N: '60' },
+            ':et': { N: '2' },
+            ':dcm': { N: '15' },
+            ':qhs': { S: '22:00' },
+            ':qhe': { S: '08:00' },
+            ':cid': { S: connectInstanceId },
+            ':fid': { S: contactFlowId },
+            ':phone': { S: sourcePhoneNumber },
+            ':ua': { S: new Date().toISOString() },
+          },
         },
         physicalResourceId: cr.PhysicalResourceId.of('seed-system-settings'),
       },
@@ -574,6 +847,12 @@ export class AlertingStack extends cdk.Stack {
       policy: cr.AwsCustomResourcePolicy.fromSdkCalls({
         resources: [scheduleTable.tableArn],
       }),
+    });
+
+    // ─── Outputs ──────────────────────────────────────────────────────
+    new cdk.CfnOutput(this, 'ContactFlowId', {
+      value: contactFlowId,
+      description: 'CDK-managed Contact Flow ID',
     });
   }
 }

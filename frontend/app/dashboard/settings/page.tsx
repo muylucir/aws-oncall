@@ -35,6 +35,7 @@ export default function SettingsPage() {
       maxRetryCount: 3,
       retryDelaySeconds: 60,
       escalationThreshold: 2,
+      dedupCooldownMinutes: 15,
       quietHoursStart: "22:00",
       quietHoursEnd: "08:00",
     },
@@ -46,6 +47,7 @@ export default function SettingsPage() {
         maxRetryCount: settings.maxRetryCount,
         retryDelaySeconds: settings.retryDelaySeconds,
         escalationThreshold: settings.escalationThreshold,
+        dedupCooldownMinutes: settings.dedupCooldownMinutes,
         quietHoursStart: settings.quietHoursStart,
         quietHoursEnd: settings.quietHoursEnd,
       });
@@ -149,6 +151,38 @@ export default function SettingsPage() {
                   )}
                 />
               </SpaceBetween>
+            </Container>
+
+            <Container
+              header={
+                <Header
+                  variant="h2"
+                  description="동일한 알림이 반복 수신될 때 중복 호출을 방지합니다 (0이면 비활성화)"
+                >
+                  알림 중복 제거
+                </Header>
+              }
+            >
+              <Controller
+                control={control}
+                name="dedupCooldownMinutes"
+                render={({ field }) => (
+                  <FormField
+                    label="중복 제거 쿨다운 (분)"
+                    description="같은 알림이 이 시간 내에 다시 발생하면 무시합니다"
+                    errorText={errors.dedupCooldownMinutes?.message}
+                  >
+                    <Input
+                      type="number"
+                      value={String(field.value ?? "")}
+                      onChange={({ detail }) =>
+                        field.onChange(parseInt(detail.value, 10) || 0)
+                      }
+                      onBlur={field.onBlur}
+                    />
+                  </FormField>
+                )}
+              />
             </Container>
 
             <Container

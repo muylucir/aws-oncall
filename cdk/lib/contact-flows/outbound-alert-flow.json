@@ -82,10 +82,10 @@
         "Text": "알림이 확인되었습니다. 감사합니다."
       },
       "Transitions": {
-        "NextAction": "disconnect",
+        "NextAction": "invoke-callback-ack",
         "Errors": [
           {
-            "NextAction": "disconnect",
+            "NextAction": "invoke-callback-ack",
             "ErrorType": "NoMatchingError"
           }
         ]
@@ -98,10 +98,10 @@
         "Text": "에스컬레이션이 요청되었습니다."
       },
       "Transitions": {
-        "NextAction": "disconnect",
+        "NextAction": "invoke-callback-escalate",
         "Errors": [
           {
-            "NextAction": "disconnect",
+            "NextAction": "invoke-callback-escalate",
             "ErrorType": "NoMatchingError"
           }
         ]
@@ -117,7 +117,7 @@
         "NextAction": "get-input-retry",
         "Errors": [
           {
-            "NextAction": "disconnect",
+            "NextAction": "invoke-callback-no-response",
             "ErrorType": "NoMatchingError"
           }
         ]
@@ -134,7 +134,7 @@
         }
       },
       "Transitions": {
-        "NextAction": "disconnect",
+        "NextAction": "invoke-callback-no-response",
         "Conditions": [
           {
             "NextAction": "ack-confirmed",
@@ -146,12 +146,72 @@
         ],
         "Errors": [
           {
-            "NextAction": "disconnect",
+            "NextAction": "invoke-callback-no-response",
             "ErrorType": "InputTimeLimitExceeded"
           },
           {
-            "NextAction": "disconnect",
+            "NextAction": "invoke-callback-no-response",
             "ErrorType": "NoMatchingCondition"
+          }
+        ]
+      }
+    },
+    {
+      "Identifier": "invoke-callback-ack",
+      "Type": "InvokeLambdaFunction",
+      "Parameters": {
+        "LambdaFunctionARN": "PLACEHOLDER_CALL_RESPONSE_ARN",
+        "InvocationTimeLimitSeconds": "8",
+        "LambdaInvocationAttributes": {
+          "callResult": "acknowledged"
+        }
+      },
+      "Transitions": {
+        "NextAction": "disconnect",
+        "Errors": [
+          {
+            "NextAction": "disconnect",
+            "ErrorType": "NoMatchingError"
+          }
+        ]
+      }
+    },
+    {
+      "Identifier": "invoke-callback-escalate",
+      "Type": "InvokeLambdaFunction",
+      "Parameters": {
+        "LambdaFunctionARN": "PLACEHOLDER_CALL_RESPONSE_ARN",
+        "InvocationTimeLimitSeconds": "8",
+        "LambdaInvocationAttributes": {
+          "callResult": "escalated"
+        }
+      },
+      "Transitions": {
+        "NextAction": "disconnect",
+        "Errors": [
+          {
+            "NextAction": "disconnect",
+            "ErrorType": "NoMatchingError"
+          }
+        ]
+      }
+    },
+    {
+      "Identifier": "invoke-callback-no-response",
+      "Type": "InvokeLambdaFunction",
+      "Parameters": {
+        "LambdaFunctionARN": "PLACEHOLDER_CALL_RESPONSE_ARN",
+        "InvocationTimeLimitSeconds": "8",
+        "LambdaInvocationAttributes": {
+          "callResult": "no_response"
+        }
+      },
+      "Transitions": {
+        "NextAction": "disconnect",
+        "Errors": [
+          {
+            "NextAction": "disconnect",
+            "ErrorType": "NoMatchingError"
           }
         ]
       }

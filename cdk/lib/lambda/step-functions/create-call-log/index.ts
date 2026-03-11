@@ -44,5 +44,43 @@ export const handler = async (state: WorkflowState): Promise<WorkflowState> => {
   );
 
   console.log('Created call log:', pk, sk);
+
+  // Write dedup sentinel record (skip for test calls or missing sourceAlertId)
+  const cooldown = state.settings?.dedupCooldownMinutes ?? 15;
+  if (!state.isTest && state.alert.sourceAlertId && cooldown > 0) {
+    const dedupPK = `DEDUP#${state.alert.teamName}#${state.alert.alertSource}#${state.alert.sourceAlertId}`;
+    const nowEpoch = Math.floor(Date.now() / 1000);
+    const expiresAt = nowEpoch + cooldown * 60;
+
+    try {
+      await ddbClient.send(
+        new PutCommand({
+          TableName: CALL_LOGS_TABLE_NAME,
+          Item: {
+            PK: dedupPK,
+            SK: 'ACTIVE',
+            callLogStatus: 'in-progress',
+            callLogPK: pk,
+            callLogSK: sk,
+            expiresAt,
+            ttl: expiresAt,
+            createdAt: timestamp,
+          },
+          ConditionExpression: 'attribute_not_exists(PK) OR expiresAt < :now',
+          ExpressionAttributeValues: {
+            ':now': nowEpoch,
+          },
+        }),
+      );
+      console.log('Created dedup sentinel:', dedupPK);
+    } catch (err: any) {
+      if (err.name === 'ConditionalCheckFailedException') {
+        console.log('Dedup sentinel already exists (race condition), proceeding:', dedupPK);
+      } else {
+        console.warn('Failed to create dedup sentinel (non-fatal):', err);
+      }
+    }
+  }
+
   return { ...state, callLog: { pk, sk } };
 };
